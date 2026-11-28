@@ -45,8 +45,10 @@ ORDER BY e.expense_date DESC, e.occurred_at DESC NULLS LAST, e.created_at DESC
 LIMIT @page_limit OFFSET @page_offset;
 
 -- name: UpdateExpense :one
--- Applies a merged edit (ADR-0004) only if the record's edit times are
--- still the ones the merge read; no row means it moved or is gone.
+-- Applies a merged edit (ADR-0004) only if the record is still as the
+-- merge read it: the same edit times, and no other write since (every
+-- writer stamps updated_at, the worker's skips too). No row means it
+-- moved or is gone.
 UPDATE expenses
 SET category_id = @category_id, amount = @amount, currency = @currency,
     exchange_rate = @exchange_rate, amount_php = @amount_php, rate_date = @rate_date,
@@ -55,7 +57,9 @@ SET category_id = @category_id, amount = @amount, currency = @currency,
     is_debt = @is_debt, source_rule_id = @source_rule_id, occurred_at = @occurred_at,
     updated_at = now(), user_edited_at = now(),
     field_edited_at = @field_edited_at
-WHERE id = @id AND user_id = @user_id AND field_edited_at = @read_field_edited_at
+WHERE id = @id AND user_id = @user_id
+  AND field_edited_at = @read_field_edited_at
+  AND updated_at IS NOT DISTINCT FROM @read_updated_at
 RETURNING *;
 
 -- name: DeleteExpense :exec
@@ -63,10 +67,12 @@ DELETE FROM expenses
 WHERE id = $1 AND user_id = $2;
 
 -- name: SkipExpense :exec
+-- A status edit made at @edited_at, the service's clock like every other
+-- edit time (ADR-0004).
 UPDATE expenses
 SET status = 'skipped', updated_at = now(), user_edited_at = now(),
-    field_edited_at = field_edited_at || jsonb_build_object('status', now())
-WHERE id = $1 AND user_id = $2;
+    field_edited_at = field_edited_at || jsonb_build_object('status', @edited_at::timestamptz)
+WHERE id = @id AND user_id = @user_id;
 
 -- name: CheckSkippedExpense :one
 SELECT EXISTS (

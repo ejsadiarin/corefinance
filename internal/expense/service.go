@@ -219,16 +219,19 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 		return db.Expense{}, err
 	}
 	for range maxMergeAttempts {
-		existing, err := s.queries.GetExpense(ctx, db.GetExpenseParams{ID: id, UserID: userID})
-		if errors.Is(err, pgx.ErrNoRows) {
+		existing, found, err := s.own(ctx, id, userID)
+		if err != nil {
+			return db.Expense{}, err
+		}
+		if !found {
 			return db.Expense{}, helper.ErrNotFound
 		}
+		params, changed, err := s.merge(ctx, userID, existing, req, at)
 		if err != nil {
 			return db.Expense{}, err
 		}
-		params, err := s.merge(ctx, userID, existing, req, at)
-		if err != nil {
-			return db.Expense{}, err
+		if !changed {
+			return existing, nil // every field lost: nothing to write
 		}
 		updated, err := s.queries.UpdateExpense(ctx, params)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -239,11 +242,12 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 	return db.Expense{}, fmt.Errorf("expense %s: edited concurrently %d times; retry", id, maxMergeAttempts)
 }
 
-// merge is existing with the fields of req that win at at.
-func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetExpenseRow, req UpdateRequest, at time.Time) (db.UpdateExpenseParams, error) {
+// merge is existing with the fields of req that win at at; changed is
+// false when none does.
+func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Expense, req UpdateRequest, at time.Time) (db.UpdateExpenseParams, bool, error) {
 	times, err := fieldedits.Parse(existing.FieldEditedAt)
 	if err != nil {
-		return db.UpdateExpenseParams{}, err
+		return db.UpdateExpenseParams{}, false, err
 	}
 	var won []string
 	wins := func(field string) bool {
@@ -272,6 +276,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetEx
 		SourceRuleID:      existing.SourceRuleID,
 		OccurredAt:        existing.OccurredAt,
 		ReadFieldEditedAt: existing.FieldEditedAt,
+		ReadUpdatedAt:     existing.UpdatedAt,
 	}
 	if wins("category_id") {
 		p.CategoryID = helper.ToPgUUID(req.CategoryID)
@@ -279,7 +284,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetEx
 	if wins("amount") {
 		p.Amount = decimal.NewFromFloat(req.Amount)
 	}
-	if wins("currency") && req.Currency != "" {
+	if req.Currency != "" && wins("currency") {
 		p.Currency = req.Currency
 	}
 	if wins("description") {
@@ -291,7 +296,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetEx
 	dateMoved := false
 	if wins("expense_date") {
 		if _, err := time.Parse("2006-01-02", req.ExpenseDate); err != nil {
-			return db.UpdateExpenseParams{}, fmt.Errorf("expense date: %w", err)
+			return db.UpdateExpenseParams{}, false, fmt.Errorf("expense date: %w", err)
 		}
 		p.ExpenseDate = helper.ToPgDate(req.ExpenseDate)
 		dateMoved = !p.ExpenseDate.Time.Equal(existing.ExpenseDate.Time)
@@ -315,7 +320,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetEx
 		p.OccurredAt, err = occurred.Moved(ctx, s.queries, userID, existing.OccurredAt, date)
 	}
 	if err != nil {
-		return db.UpdateExpenseParams{}, err
+		return db.UpdateExpenseParams{}, false, err
 	}
 
 	conv, err := rates.ConvertForUpdate(ctx, s.rates, rates.Existing{
@@ -325,14 +330,14 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetEx
 		RateDate: existing.RateDate.Time,
 	}, p.Currency, p.ExpenseDate.Time, p.Amount)
 	if err != nil {
-		return db.UpdateExpenseParams{}, err
+		return db.UpdateExpenseParams{}, false, err
 	}
 	p.Currency = conv.Currency
 	p.ExchangeRate = conv.Rate
 	p.AmountPhp = conv.AmountPHP
 	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
 	p.FieldEditedAt = times.With(won, at)
-	return p, nil
+	return p, len(won) > 0, nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
@@ -346,8 +351,9 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) er
 func (s *Service) Skip(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
 	slog.Debug("expense.Service.Skip", "id", id, "user_id", userID)
 	return s.queries.SkipExpense(ctx, db.SkipExpenseParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		UserID:   userID,
+		EditedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	})
 }
 

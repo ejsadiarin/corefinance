@@ -170,17 +170,25 @@ type Querier interface {
 	RemoveTagFromIncome(ctx context.Context, arg RemoveTagFromIncomeParams) error
 	SearchExpenses(ctx context.Context, arg SearchExpensesParams) ([]SearchExpensesRow, error)
 	SetRuleNextDue(ctx context.Context, arg SetRuleNextDueParams) error
+	// A status edit made at @edited_at, the service's clock like every other
+	// edit time (ADR-0004).
 	SkipExpense(ctx context.Context, arg SkipExpenseParams) error
 	// A rule's ids live in one of the two tables; each statement touches only
 	// its own. Skipping keeps user_edited_at: the rule skipped it, not the user.
 	SkipExpenseEntries(ctx context.Context, arg SkipExpenseEntriesParams) error
+	// A status edit made at @edited_at, the service's clock like every other
+	// edit time (ADR-0004).
 	SkipIncome(ctx context.Context, arg SkipIncomeParams) error
 	SkipIncomeEntries(ctx context.Context, arg SkipIncomeEntriesParams) error
-	// Applies a merged edit (ADR-0004) only if the record's edit times are
-	// still the ones the merge read; no row means it moved or is gone.
+	// Applies a merged edit (ADR-0004) only if the record is still as the
+	// merge read it: the same edit times, and no other write since (every
+	// writer stamps updated_at, the worker's skips too). No row means it
+	// moved or is gone.
 	UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (Expense, error)
-	// Applies a merged edit (ADR-0004) only if the record's edit times are
-	// still the ones the merge read; no row means it moved or is gone.
+	// Applies a merged edit (ADR-0004) only if the record is still as the
+	// merge read it: the same edit times, and no other write since (every
+	// writer stamps updated_at, the worker's skips too). No row means it
+	// moved or is gone.
 	UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Income, error)
 	UpdateRecurringExpenseRule(ctx context.Context, arg UpdateRecurringExpenseRuleParams) (Rule, error)
 	UpdateRecurringIncomeRule(ctx context.Context, arg UpdateRecurringIncomeRuleParams) (Rule, error)

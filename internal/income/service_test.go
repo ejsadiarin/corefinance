@@ -106,8 +106,8 @@ func TestCreate_USDConvertsAtTheRecordDate(t *testing.T) {
 func TestUpdate_AmountOnlyKeepsTheRate(t *testing.T) {
 	userID, incomeID := uuid.New(), uuid.New()
 	mq := &mock.MockQuerier{
-		GetIncomeFn: func(context.Context, db.GetIncomeParams) (db.GetIncomeRow, error) {
-			return db.GetIncomeRow{
+		GetOwnIncomeFn: func(context.Context, db.GetOwnIncomeParams) (db.Income, error) {
+			return db.Income{
 				ID: incomeID, UserID: userID, Currency: "USD",
 				Date:         pgtype.Date{Time: time.Date(2026, 7, 12, 0, 0, 0, 0, time.UTC), Valid: true},
 				ExchangeRate: decimal.RequireFromString("61.573"),
@@ -325,8 +325,8 @@ func TestUpdate_Success(t *testing.T) {
 	var capturedArg db.UpdateIncomeParams
 
 	mq := &mock.MockQuerier{
-		GetIncomeFn: func(ctx context.Context, arg db.GetIncomeParams) (db.GetIncomeRow, error) {
-			return db.GetIncomeRow{
+		GetOwnIncomeFn: func(ctx context.Context, arg db.GetOwnIncomeParams) (db.Income, error) {
+			return db.Income{
 				ID: incomeID, UserID: userID, Currency: "USD",
 				Date:         pgtype.Date{Time: time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), Valid: true},
 				ExchangeRate: decimal.NewFromFloat(50),
@@ -363,8 +363,8 @@ func TestUpdate_Success(t *testing.T) {
 
 func TestUpdate_Error(t *testing.T) {
 	mq := &mock.MockQuerier{
-		GetIncomeFn: func(ctx context.Context, arg db.GetIncomeParams) (db.GetIncomeRow, error) {
-			return db.GetIncomeRow{Currency: "PHP"}, nil
+		GetOwnIncomeFn: func(ctx context.Context, arg db.GetOwnIncomeParams) (db.Income, error) {
+			return db.Income{Currency: "PHP"}, nil
 		},
 		UpdateIncomeFn: func(ctx context.Context, arg db.UpdateIncomeParams) (db.Income, error) {
 			return db.Income{}, errors.New("update failed")
@@ -386,8 +386,8 @@ func TestUpdate_NilOptionalFields(t *testing.T) {
 	userID := uuid.New()
 	incomeID := uuid.New()
 	mq := &mock.MockQuerier{
-		GetIncomeFn: func(ctx context.Context, arg db.GetIncomeParams) (db.GetIncomeRow, error) {
-			return db.GetIncomeRow{
+		GetOwnIncomeFn: func(ctx context.Context, arg db.GetOwnIncomeParams) (db.Income, error) {
+			return db.Income{
 				ID: incomeID, UserID: userID, Currency: "USD",
 				Date:         pgtype.Date{Time: time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), Valid: true},
 				ExchangeRate: decimal.NewFromFloat(50),

@@ -199,16 +199,19 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 		return db.Income{}, err
 	}
 	for range maxMergeAttempts {
-		existing, err := s.queries.GetIncome(ctx, db.GetIncomeParams{ID: id, UserID: userID})
-		if errors.Is(err, pgx.ErrNoRows) {
+		existing, found, err := s.own(ctx, id, userID)
+		if err != nil {
+			return db.Income{}, err
+		}
+		if !found {
 			return db.Income{}, helper.ErrNotFound
 		}
+		params, changed, err := s.merge(ctx, userID, existing, req, at)
 		if err != nil {
 			return db.Income{}, err
 		}
-		params, err := s.merge(ctx, userID, existing, req, at)
-		if err != nil {
-			return db.Income{}, err
+		if !changed {
+			return existing, nil // every field lost: nothing to write
 		}
 		updated, err := s.queries.UpdateIncome(ctx, params)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -219,11 +222,12 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 	return db.Income{}, fmt.Errorf("income %s: edited concurrently %d times; retry", id, maxMergeAttempts)
 }
 
-// merge is existing with the fields of req that win at at.
-func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetIncomeRow, req UpdateRequest, at time.Time) (db.UpdateIncomeParams, error) {
+// merge is existing with the fields of req that win at at; changed is
+// false when none does.
+func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Income, req UpdateRequest, at time.Time) (db.UpdateIncomeParams, bool, error) {
 	times, err := fieldedits.Parse(existing.FieldEditedAt)
 	if err != nil {
-		return db.UpdateIncomeParams{}, err
+		return db.UpdateIncomeParams{}, false, err
 	}
 	var won []string
 	wins := func(field string) bool {
@@ -251,6 +255,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetIn
 		SourceRuleID:      existing.SourceRuleID,
 		OccurredAt:        existing.OccurredAt,
 		ReadFieldEditedAt: existing.FieldEditedAt,
+		ReadUpdatedAt:     existing.UpdatedAt,
 	}
 	if wins("category_id") {
 		p.CategoryID = helper.ToPgUUID(req.CategoryID)
@@ -258,7 +263,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetIn
 	if wins("amount") {
 		p.Amount = decimal.NewFromFloat(req.Amount)
 	}
-	if wins("currency") && req.Currency != "" {
+	if req.Currency != "" && wins("currency") {
 		p.Currency = req.Currency
 	}
 	if wins("description") {
@@ -270,7 +275,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetIn
 	dateMoved := false
 	if wins("date") {
 		if _, err := time.Parse("2006-01-02", req.Date); err != nil {
-			return db.UpdateIncomeParams{}, fmt.Errorf("income date: %w", err)
+			return db.UpdateIncomeParams{}, false, fmt.Errorf("income date: %w", err)
 		}
 		p.Date = helper.ToPgDate(req.Date)
 		dateMoved = !p.Date.Time.Equal(existing.Date.Time)
@@ -291,7 +296,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetIn
 		p.OccurredAt, err = occurred.Moved(ctx, s.queries, userID, existing.OccurredAt, date)
 	}
 	if err != nil {
-		return db.UpdateIncomeParams{}, err
+		return db.UpdateIncomeParams{}, false, err
 	}
 
 	conv, err := rates.ConvertForUpdate(ctx, s.rates, rates.Existing{
@@ -301,14 +306,14 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetIn
 		RateDate: existing.RateDate.Time,
 	}, p.Currency, p.Date.Time, p.Amount)
 	if err != nil {
-		return db.UpdateIncomeParams{}, err
+		return db.UpdateIncomeParams{}, false, err
 	}
 	p.Currency = conv.Currency
 	p.ExchangeRate = conv.Rate
 	p.AmountPhp = conv.AmountPHP
 	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
 	p.FieldEditedAt = times.With(won, at)
-	return p, nil
+	return p, len(won) > 0, nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
@@ -322,8 +327,9 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) er
 func (s *Service) Skip(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
 	slog.Debug("income.Service.Skip", "id", id, "user_id", userID)
 	return s.queries.SkipIncome(ctx, db.SkipIncomeParams{
-		ID:     id,
-		UserID: userID,
+		ID:       id,
+		UserID:   userID,
+		EditedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	})
 }
 

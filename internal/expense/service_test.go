@@ -111,8 +111,8 @@ func TestUpdate_AmountOnlyKeepsTheRate(t *testing.T) {
 	existingDate := time.Date(2026, 7, 12, 0, 0, 0, 0, time.UTC)
 	var captured db.UpdateExpenseParams
 	mock := &mock.MockQuerier{
-		GetExpenseFn: func(context.Context, db.GetExpenseParams) (db.GetExpenseRow, error) {
-			return db.GetExpenseRow{
+		GetOwnExpenseFn: func(context.Context, db.GetOwnExpenseParams) (db.Expense, error) {
+			return db.Expense{
 				ID: expenseID, UserID: userID, Currency: "USD",
 				ExpenseDate:  pgtype.Date{Time: existingDate, Valid: true},
 				ExchangeRate: decimal.RequireFromString("61.573"),
@@ -141,8 +141,8 @@ func TestUpdate_AmountOnlyKeepsTheRate(t *testing.T) {
 func TestUpdate_NewDateFetchesANewRate(t *testing.T) {
 	userID, expenseID := uuid.New(), uuid.New()
 	mock := &mock.MockQuerier{
-		GetExpenseFn: func(context.Context, db.GetExpenseParams) (db.GetExpenseRow, error) {
-			return db.GetExpenseRow{
+		GetOwnExpenseFn: func(context.Context, db.GetOwnExpenseParams) (db.Expense, error) {
+			return db.Expense{
 				ID: expenseID, UserID: userID, Currency: "USD",
 				ExpenseDate:  pgtype.Date{Time: time.Date(2026, 7, 12, 0, 0, 0, 0, time.UTC), Valid: true},
 				ExchangeRate: decimal.RequireFromString("61.573"),
@@ -401,8 +401,8 @@ func TestUpdate_Success(t *testing.T) {
 	var capturedArg db.UpdateExpenseParams
 
 	mock := &mock.MockQuerier{
-		GetExpenseFn: func(ctx context.Context, arg db.GetExpenseParams) (db.GetExpenseRow, error) {
-			return db.GetExpenseRow{
+		GetOwnExpenseFn: func(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error) {
+			return db.Expense{
 				ID: expenseID, UserID: userID, Currency: "USD",
 				ExpenseDate:  pgtype.Date{Time: time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), Valid: true},
 				ExchangeRate: decimal.NewFromFloat(50),
@@ -439,8 +439,8 @@ func TestUpdate_Success(t *testing.T) {
 
 func TestUpdate_Error(t *testing.T) {
 	mock := &mock.MockQuerier{
-		GetExpenseFn: func(ctx context.Context, arg db.GetExpenseParams) (db.GetExpenseRow, error) {
-			return db.GetExpenseRow{Currency: "PHP"}, nil
+		GetOwnExpenseFn: func(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error) {
+			return db.Expense{Currency: "PHP"}, nil
 		},
 		UpdateExpenseFn: func(ctx context.Context, arg db.UpdateExpenseParams) (db.Expense, error) {
 			return db.Expense{}, errors.New("update failed")
@@ -684,8 +684,8 @@ func TestUpdate_NilOptionalFields(t *testing.T) {
 	userID := uuid.New()
 	expenseID := uuid.New()
 	mock := &mock.MockQuerier{
-		GetExpenseFn: func(ctx context.Context, arg db.GetExpenseParams) (db.GetExpenseRow, error) {
-			return db.GetExpenseRow{
+		GetOwnExpenseFn: func(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error) {
+			return db.Expense{
 				ID: expenseID, UserID: userID, Currency: "USD",
 				ExpenseDate:  pgtype.Date{Time: time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), Valid: true},
 				ExchangeRate: decimal.NewFromFloat(50),

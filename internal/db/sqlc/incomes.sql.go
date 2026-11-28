@@ -616,17 +616,20 @@ func (q *Queries) ListIncomesByIDs(ctx context.Context, arg ListIncomesByIDsPara
 const skipIncome = `-- name: SkipIncome :exec
 UPDATE incomes
 SET status = 'skipped', updated_at = now(), user_edited_at = now(),
-    field_edited_at = field_edited_at || jsonb_build_object('status', now())
-WHERE id = $1 AND user_id = $2
+    field_edited_at = field_edited_at || jsonb_build_object('status', $1::timestamptz)
+WHERE id = $2 AND user_id = $3
 `
 
 type SkipIncomeParams struct {
-	ID     uuid.UUID `db:"id" json:"id"`
-	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	EditedAt pgtype.Timestamptz `db:"edited_at" json:"edited_at"`
+	ID       uuid.UUID          `db:"id" json:"id"`
+	UserID   uuid.UUID          `db:"user_id" json:"user_id"`
 }
 
+// A status edit made at @edited_at, the service's clock like every other
+// edit time (ADR-0004).
 func (q *Queries) SkipIncome(ctx context.Context, arg SkipIncomeParams) error {
-	_, err := q.db.Exec(ctx, skipIncome, arg.ID, arg.UserID)
+	_, err := q.db.Exec(ctx, skipIncome, arg.EditedAt, arg.ID, arg.UserID)
 	return err
 }
 
@@ -639,7 +642,9 @@ SET category_id = $1, amount = $2, currency = $3,
     source_rule_id = $12, occurred_at = $13,
     updated_at = now(), user_edited_at = now(),
     field_edited_at = $14
-WHERE id = $15 AND user_id = $16 AND field_edited_at = $17
+WHERE id = $15 AND user_id = $16
+  AND field_edited_at = $17
+  AND updated_at IS NOT DISTINCT FROM $18
 RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
 `
 
@@ -661,10 +666,13 @@ type UpdateIncomeParams struct {
 	ID                uuid.UUID          `db:"id" json:"id"`
 	UserID            uuid.UUID          `db:"user_id" json:"user_id"`
 	ReadFieldEditedAt []byte             `db:"read_field_edited_at" json:"-"`
+	ReadUpdatedAt     pgtype.Timestamptz `db:"read_updated_at" json:"read_updated_at"`
 }
 
-// Applies a merged edit (ADR-0004) only if the record's edit times are
-// still the ones the merge read; no row means it moved or is gone.
+// Applies a merged edit (ADR-0004) only if the record is still as the
+// merge read it: the same edit times, and no other write since (every
+// writer stamps updated_at, the worker's skips too). No row means it
+// moved or is gone.
 func (q *Queries) UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Income, error) {
 	row := q.db.QueryRow(ctx, updateIncome,
 		arg.CategoryID,
@@ -684,6 +692,7 @@ func (q *Queries) UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Inc
 		arg.ID,
 		arg.UserID,
 		arg.ReadFieldEditedAt,
+		arg.ReadUpdatedAt,
 	)
 	var i Income
 	err := row.Scan(

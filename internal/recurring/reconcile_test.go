@@ -249,7 +249,7 @@ func TestReconcile_EditedEntryIsReportedNotSkipped_Integration(t *testing.T) {
 		ExchangeRate: edited.ExchangeRate, AmountPhp: edited.AmountPhp, RateDate: edited.RateDate,
 		Description: "groceries (big week)", ExpenseDate: edited.ExpenseDate,
 		Priority: edited.Priority, Status: edited.Status, SourceRuleID: edited.SourceRuleID,
-		FieldEditedAt: []byte(`{}`), ReadFieldEditedAt: edited.FieldEditedAt,
+		FieldEditedAt: []byte(`{}`), ReadFieldEditedAt: edited.FieldEditedAt, ReadUpdatedAt: edited.UpdatedAt,
 	})
 	require.NoError(t, err)
 

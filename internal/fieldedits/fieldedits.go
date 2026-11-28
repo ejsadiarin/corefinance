@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -68,7 +69,8 @@ func (t Times) With(fields []string, at time.Time) []byte {
 	return b
 }
 
-// Carried is the set of top-level keys a JSON write carries.
+// Carried is the set of top-level keys a JSON write carries, lowercased:
+// encoding/json fills a field whatever the key's case.
 func Carried(body []byte) (map[string]bool, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
@@ -76,7 +78,7 @@ func Carried(body []byte) (map[string]bool, error) {
 	}
 	carried := make(map[string]bool, len(fields))
 	for k := range fields {
-		carried[k] = true
+		carried[strings.ToLower(k)] = true
 	}
 	return carried, nil
 }

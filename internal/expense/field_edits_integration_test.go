@@ -263,3 +263,82 @@ func TestUpdate_ConcurrentEditsToDifferentFieldsAllApply_Integration(t *testing.
 	assert.Equal(t, "paid by card", got.Notes.String)
 	assert.Equal(t, "need", got.Priority)
 }
+
+// raceOnRead runs between once, right after the merge first reads the
+// expense, as if another writer landed in between.
+type raceOnRead struct {
+	*db.Queries
+	between func()
+}
+
+func (r *raceOnRead) GetOwnExpense(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error) {
+	e, err := r.Queries.GetOwnExpense(ctx, arg)
+	if r.between != nil {
+		r.between()
+		r.between = nil
+	}
+	return e, err
+}
+
+// A rule's reconcile skipping the entry mid-merge is not undone by an
+// edit that didn't carry the status.
+func TestUpdate_DoesNotUndoAReconcileSkipThatLandsMidMerge_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	q := db.New(pool)
+	owner := uuid.New()
+	id := seedAt(t, NewHandler(NewServiceWithRates(q, &countingRates{})), owner)
+	racer := &raceOnRead{Queries: q, between: func() {
+		require.NoError(t, q.SkipExpenseEntries(context.Background(), db.SkipExpenseEntriesParams{UserID: owner, Ids: []uuid.UUID{id}}))
+	}}
+	h := NewHandler(NewServiceWithRates(racer, &countingRates{}))
+
+	rec := putExpense(h, owner, id, `{"edited_at": "`+t1+`", "notes": "paid by card"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := decodeExpense(t, rec)
+	assert.Equal(t, "skipped", got.Status)
+	assert.Equal(t, "paid by card", got.Notes.String)
+}
+
+// An edit where every field loses changes nothing, not even the mark that
+// the owner edited the record (ADR-0001).
+func TestUpdate_AnEditThatWinsNothingWritesNothing_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	h := NewHandler(NewServiceWithRates(db.New(pool), &countingRates{}))
+	owner := uuid.New()
+	id := uuid.New()
+	require.Equal(t, http.StatusCreated, postExpense(h, owner, `{"id": "`+id.String()+`", "edited_at": "`+t2+`",
+		"amount": 100, "currency": "PHP", "description": "lunch", "expense_date": "2026-11-20",
+		"priority": "want", "status": "posted"}`).Code)
+
+	rec := putExpense(h, owner, id, `{"edited_at": "`+t1+`", "amount": 90, "description": "old"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := decodeExpense(t, rec)
+	assert.True(t, decimal.NewFromInt(100).Equal(got.Amount))
+	assert.False(t, got.UserEditedAt.Valid)
+}
+
+// A blank currency keeps the stored one, so it is no currency edit and
+// can't shut out a real one made earlier.
+func TestUpdate_BlankCurrencyIsNoCurrencyEdit_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	h := NewHandler(NewServiceWithRates(db.New(pool), &countingRates{}))
+	owner := uuid.New()
+	id := seedAt(t, h, owner)
+
+	require.Equal(t, http.StatusOK, putExpense(h, owner, id, `{"edited_at": "`+t2+`", "currency": "", "amount": 120}`).Code)
+	rec := putExpense(h, owner, id, `{"edited_at": "`+t1+`", "currency": "USD"}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "USD", decodeExpense(t, rec).Currency)
+}
+
+// Field names match as encoding/json matches them, case aside.
+func TestUpdate_FieldNamesIgnoreCase_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	h := NewHandler(NewServiceWithRates(db.New(pool), &countingRates{}))
+	owner := uuid.New()
+	id := seedAt(t, h, owner)
+
+	rec := putExpense(h, owner, id, `{"edited_at": "`+t1+`", "Amount": 55}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, decimal.NewFromInt(55).Equal(decodeExpense(t, rec).Amount))
+}
