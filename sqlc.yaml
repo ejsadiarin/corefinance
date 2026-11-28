@@ -43,3 +43,9 @@ sql:
             go_struct_tag: 'json:"-"'
           - column: "incomes.txid"
             go_struct_tag: 'json:"-"'
+          # Per-field edit times (ADR-0004): the merge's bookkeeping, not part
+          # of the records' JSON or the budget export.
+          - column: "expenses.field_edited_at"
+            go_struct_tag: 'json:"-"'
+          - column: "incomes.field_edited_at"
+            go_struct_tag: 'json:"-"'

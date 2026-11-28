@@ -2,10 +2,13 @@ package expense
 
 import (
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/ejsadiarin/corefinance/internal/category"
+	"github.com/ejsadiarin/corefinance/internal/fieldedits"
 	"github.com/ejsadiarin/corefinance/internal/helper"
 	"github.com/ejsadiarin/corefinance/internal/occurred"
 	"github.com/google/uuid"
@@ -26,6 +29,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := helper.ParseRecordID(req.ID); err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, err := fieldedits.EditTime(req.EditedAt, time.Now()); err != nil {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -172,32 +179,24 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req UpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if err := category.CheckExpense(req.CategoryID); err != nil {
-		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+	var req UpdateRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if err := helper.ValidateAmount(req.Amount, "amount"); err != nil {
-		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
-		return
+	if req.EditedAt != nil {
+		// A timed write carries only the fields it changes (ADR-0004).
+		if req.Carried, err = fieldedits.Carried(body); err != nil {
+			helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
 	}
-	if err := helper.ValidatePriority(req.Priority); err != nil {
-		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := helper.ValidateStatus(req.Status); err != nil {
-		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := helper.ValidateDate(req.ExpenseDate, "expense_date"); err != nil {
-		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := occurred.ValidateTime(req.Time); err != nil {
+	if err := validateUpdate(req); err != nil {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -214,6 +213,33 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("expense.Update: expense updated", "id", id, "user_id", userID)
 	helper.RespondJSON(w, http.StatusOK, expense)
+}
+
+// validateUpdate checks the fields an edit carries.
+func validateUpdate(req UpdateRequest) error {
+	if _, err := fieldedits.EditTime(req.EditedAt, time.Now()); err != nil {
+		return err
+	}
+	has := func(field string) bool { return req.Carried == nil || req.Carried[field] }
+	checks := []struct {
+		field string
+		check func() error
+	}{
+		{"category_id", func() error { return category.CheckExpense(req.CategoryID) }},
+		{"amount", func() error { return helper.ValidateAmount(req.Amount, "amount") }},
+		{"priority", func() error { return helper.ValidatePriority(req.Priority) }},
+		{"status", func() error { return helper.ValidateStatus(req.Status) }},
+		{"expense_date", func() error { return helper.ValidateDate(req.ExpenseDate, "expense_date") }},
+		{"time", func() error { return occurred.ValidateTime(req.Time) }},
+	}
+	for _, c := range checks {
+		if has(c.field) {
+			if err := c.check(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {

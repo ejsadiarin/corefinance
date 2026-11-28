@@ -196,6 +196,23 @@ Authorization: Bearer {{jwt}}
 }
 
 
+### Edit some fields of an Expense, as the device made them (ADR-0004)
+# With edited_at, only the fields sent change, and each only if no later
+# edit of it is stored; a time ahead of the server is capped at now.
+# Without edited_at the edit is a whole-record one made now, as above.
+# 404 when the expense is gone.
+
+PUT {{baseUrl}}/api/budget/expenses/{expense_id} HTTP/1.1
+Content-Type: application/json
+Authorization: Bearer {{jwt}}
+
+{
+  "edited_at": "2026-02-17T09:30:00+08:00",
+  "amount": 575.00,
+  "notes": null
+}
+
+
 ### Delete Expense
 
 DELETE {{baseUrl}}/api/budget/expenses/{expense_id} HTTP/1.1

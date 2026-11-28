@@ -11,26 +11,27 @@ import (
 )
 
 type Expense struct {
-	ID           uuid.UUID          `db:"id" json:"id"`
-	UserID       uuid.UUID          `db:"user_id" json:"user_id"`
-	CategoryID   pgtype.UUID        `db:"category_id" json:"category_id"`
-	Amount       decimal.Decimal    `db:"amount" json:"amount"`
-	Currency     string             `db:"currency" json:"currency"`
-	Description  string             `db:"description" json:"description"`
-	Notes        pgtype.Text        `db:"notes" json:"notes"`
-	ExpenseDate  pgtype.Date        `db:"expense_date" json:"expense_date"`
-	Priority     string             `db:"priority" json:"priority"`
-	Status       string             `db:"status" json:"status"`
-	IsDebt       bool               `db:"is_debt" json:"is_debt"`
-	SourceRuleID pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
-	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	UserEditedAt pgtype.Timestamptz `db:"user_edited_at" json:"user_edited_at"`
-	Txid         uint64             `db:"txid" json:"-"`
-	ExchangeRate decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
-	AmountPhp    decimal.Decimal    `db:"amount_php" json:"amount_php"`
-	RateDate     pgtype.Date        `db:"rate_date" json:"rate_date"`
-	OccurredAt   pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
+	ID            uuid.UUID          `db:"id" json:"id"`
+	UserID        uuid.UUID          `db:"user_id" json:"user_id"`
+	CategoryID    pgtype.UUID        `db:"category_id" json:"category_id"`
+	Amount        decimal.Decimal    `db:"amount" json:"amount"`
+	Currency      string             `db:"currency" json:"currency"`
+	Description   string             `db:"description" json:"description"`
+	Notes         pgtype.Text        `db:"notes" json:"notes"`
+	ExpenseDate   pgtype.Date        `db:"expense_date" json:"expense_date"`
+	Priority      string             `db:"priority" json:"priority"`
+	Status        string             `db:"status" json:"status"`
+	IsDebt        bool               `db:"is_debt" json:"is_debt"`
+	SourceRuleID  pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
+	CreatedAt     pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	UserEditedAt  pgtype.Timestamptz `db:"user_edited_at" json:"user_edited_at"`
+	Txid          uint64             `db:"txid" json:"-"`
+	ExchangeRate  decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
+	AmountPhp     decimal.Decimal    `db:"amount_php" json:"amount_php"`
+	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
+	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
+	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
 }
 
 type ExpenseCategory struct {
@@ -50,25 +51,26 @@ type ExpenseTag struct {
 }
 
 type Income struct {
-	ID           uuid.UUID          `db:"id" json:"id"`
-	UserID       uuid.UUID          `db:"user_id" json:"user_id"`
-	CategoryID   pgtype.UUID        `db:"category_id" json:"category_id"`
-	Amount       decimal.Decimal    `db:"amount" json:"amount"`
-	Currency     string             `db:"currency" json:"currency"`
-	Description  string             `db:"description" json:"description"`
-	Notes        pgtype.Text        `db:"notes" json:"notes"`
-	Date         pgtype.Date        `db:"date" json:"date"`
-	Priority     string             `db:"priority" json:"priority"`
-	Status       string             `db:"status" json:"status"`
-	SourceRuleID pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
-	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	UserEditedAt pgtype.Timestamptz `db:"user_edited_at" json:"user_edited_at"`
-	Txid         uint64             `db:"txid" json:"-"`
-	ExchangeRate decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
-	AmountPhp    decimal.Decimal    `db:"amount_php" json:"amount_php"`
-	RateDate     pgtype.Date        `db:"rate_date" json:"rate_date"`
-	OccurredAt   pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
+	ID            uuid.UUID          `db:"id" json:"id"`
+	UserID        uuid.UUID          `db:"user_id" json:"user_id"`
+	CategoryID    pgtype.UUID        `db:"category_id" json:"category_id"`
+	Amount        decimal.Decimal    `db:"amount" json:"amount"`
+	Currency      string             `db:"currency" json:"currency"`
+	Description   string             `db:"description" json:"description"`
+	Notes         pgtype.Text        `db:"notes" json:"notes"`
+	Date          pgtype.Date        `db:"date" json:"date"`
+	Priority      string             `db:"priority" json:"priority"`
+	Status        string             `db:"status" json:"status"`
+	SourceRuleID  pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
+	CreatedAt     pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+	UserEditedAt  pgtype.Timestamptz `db:"user_edited_at" json:"user_edited_at"`
+	Txid          uint64             `db:"txid" json:"-"`
+	ExchangeRate  decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
+	AmountPhp     decimal.Decimal    `db:"amount_php" json:"amount_php"`
+	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
+	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
+	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
 }
 
 type IncomeCategory struct {

@@ -6,6 +6,9 @@ import (
 )
 
 type CreateRequest struct {
+	// EditedAt is when the device made the record, RFC 3339; every field
+	// starts with it as its edit time (ADR-0004). Absent means now.
+	EditedAt *string `json:"edited_at,omitempty"`
 	// ID is the web's pick for the new record (ADR-0004); absent, the
 	// service picks one.
 	ID          *string `json:"id,omitempty"`
@@ -24,13 +27,21 @@ type CreateRequest struct {
 	SourceRuleID *string `json:"source_rule_id,omitempty"`
 }
 
+// UpdateRequest is an edit, merged field by field (ADR-0004).
 type UpdateRequest struct {
-	CategoryID  *string `json:"category_id,omitempty"`
-	Amount      float64 `json:"amount"`
-	Currency    string  `json:"currency"`
-	Description string  `json:"description"`
-	Notes       *string `json:"notes,omitempty"`
-	ExpenseDate string  `json:"expense_date"`
+	// EditedAt is when the device made the edit, RFC 3339, for every field
+	// it carries; capped at now. Absent means now.
+	EditedAt *string `json:"edited_at,omitempty"`
+	// Carried names the fields the write carries, by their JSON names; the
+	// rest are untouched. Nil means every field, absent ones as empty: a
+	// whole-record edit, as a write without edited_at always is.
+	Carried     map[string]bool `json:"-"`
+	CategoryID  *string         `json:"category_id,omitempty"`
+	Amount      float64         `json:"amount"`
+	Currency    string          `json:"currency"`
+	Description string          `json:"description"`
+	Notes       *string         `json:"notes,omitempty"`
+	ExpenseDate string          `json:"expense_date"`
 	// Time is when on ExpenseDate it happened, HH:mm in the owner's zone;
 	// absent for a record without a time (#28).
 	Time         *string `json:"time,omitempty"`

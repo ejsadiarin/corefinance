@@ -13,6 +13,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
+	"github.com/ejsadiarin/corefinance/internal/fieldedits"
 	"github.com/ejsadiarin/corefinance/internal/helper"
 	"github.com/ejsadiarin/corefinance/internal/occurred"
 	"github.com/ejsadiarin/corefinance/internal/rates"
@@ -50,6 +51,10 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 	if err != nil {
 		return db.Expense{}, false, err
 	}
+	editedAt, err := fieldedits.EditTime(req.EditedAt, time.Now())
+	if err != nil {
+		return db.Expense{}, false, err
+	}
 	if id != nil {
 		if held, found, err := s.own(ctx, *id, userID); err != nil || found {
 			return held, false, err
@@ -80,6 +85,8 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		IsDebt:       req.IsDebt,
 		SourceRuleID: helper.ToPgUUID(req.SourceRuleID),
 		OccurredAt:   at,
+		// Every field is set by the create, at its edit time (ADR-0004).
+		FieldEditedAt: fieldedits.Times{}.With(fields, editedAt),
 	}
 	if id == nil {
 		created, err := s.queries.CreateExpense(ctx, params)
@@ -106,22 +113,23 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 
 func withID(id uuid.UUID, p db.CreateExpenseParams) db.CreateExpenseWithIDParams {
 	return db.CreateExpenseWithIDParams{
-		ID:           id,
-		UserID:       p.UserID,
-		CategoryID:   p.CategoryID,
-		Amount:       p.Amount,
-		Currency:     p.Currency,
-		ExchangeRate: p.ExchangeRate,
-		AmountPhp:    p.AmountPhp,
-		RateDate:     p.RateDate,
-		Description:  p.Description,
-		Notes:        p.Notes,
-		ExpenseDate:  p.ExpenseDate,
-		Priority:     p.Priority,
-		Status:       p.Status,
-		IsDebt:       p.IsDebt,
-		SourceRuleID: p.SourceRuleID,
-		OccurredAt:   p.OccurredAt,
+		ID:            id,
+		UserID:        p.UserID,
+		CategoryID:    p.CategoryID,
+		Amount:        p.Amount,
+		Currency:      p.Currency,
+		ExchangeRate:  p.ExchangeRate,
+		AmountPhp:     p.AmountPhp,
+		RateDate:      p.RateDate,
+		Description:   p.Description,
+		Notes:         p.Notes,
+		ExpenseDate:   p.ExpenseDate,
+		Priority:      p.Priority,
+		Status:        p.Status,
+		IsDebt:        p.IsDebt,
+		SourceRuleID:  p.SourceRuleID,
+		OccurredAt:    p.OccurredAt,
+		FieldEditedAt: p.FieldEditedAt,
 	}
 }
 
@@ -189,53 +197,142 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, params SearchPar
 	})
 }
 
+// fields are the API names of an expense's editable fields, each with its
+// own edit time (ADR-0004).
+var fields = []string{
+	"category_id", "amount", "currency", "description", "notes", "expense_date",
+	"time", "priority", "status", "is_debt", "source_rule_id",
+}
+
+// maxMergeAttempts bounds the retries when another write lands between
+// reading a record's edit times and saving the merge.
+const maxMergeAttempts = 5
+
+// Update merges req into the owner's expense field by field (ADR-0004): a
+// field req carries applies only when req's edit time is at least the
+// field's stored one. The conversion follows the fields that win (ADR-0003).
+// An expense that is gone is helper.ErrNotFound.
 func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, req UpdateRequest) (db.Expense, error) {
 	slog.Debug("expense.Service.Update", "id", id, "user_id", userID)
-	existing, err := s.queries.GetExpense(ctx, db.GetExpenseParams{ID: id, UserID: userID})
+	at, err := fieldedits.EditTime(req.EditedAt, time.Now())
 	if err != nil {
 		return db.Expense{}, err
 	}
+	for range maxMergeAttempts {
+		existing, err := s.queries.GetExpense(ctx, db.GetExpenseParams{ID: id, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.Expense{}, helper.ErrNotFound
+		}
+		if err != nil {
+			return db.Expense{}, err
+		}
+		params, err := s.merge(ctx, userID, existing, req, at)
+		if err != nil {
+			return db.Expense{}, err
+		}
+		updated, err := s.queries.UpdateExpense(ctx, params)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // edited or deleted meanwhile: merge again from what is there now
+		}
+		return updated, err
+	}
+	return db.Expense{}, fmt.Errorf("expense %s: edited concurrently %d times; retry", id, maxMergeAttempts)
+}
 
-	amount := decimal.NewFromFloat(req.Amount)
-	date, err := time.Parse("2006-01-02", req.ExpenseDate)
+// merge is existing with the fields of req that win at at.
+func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.GetExpenseRow, req UpdateRequest, at time.Time) (db.UpdateExpenseParams, error) {
+	times, err := fieldedits.Parse(existing.FieldEditedAt)
 	if err != nil {
-		return db.Expense{}, fmt.Errorf("expense date: %w", err)
+		return db.UpdateExpenseParams{}, err
 	}
-	currency := rates.Normalize(req.Currency)
-	if req.Currency == "" {
-		currency = rates.Normalize(existing.Currency)
+	var won []string
+	wins := func(field string) bool {
+		if req.Carried != nil && !req.Carried[field] {
+			return false
+		}
+		if !times.Wins(field, at) {
+			return false
+		}
+		won = append(won, field)
+		return true
 	}
+
+	p := db.UpdateExpenseParams{
+		ID:                existing.ID,
+		UserID:            userID,
+		CategoryID:        existing.CategoryID,
+		Amount:            existing.Amount,
+		Currency:          existing.Currency,
+		Description:       existing.Description,
+		Notes:             existing.Notes,
+		ExpenseDate:       existing.ExpenseDate,
+		Priority:          existing.Priority,
+		Status:            existing.Status,
+		IsDebt:            existing.IsDebt,
+		SourceRuleID:      existing.SourceRuleID,
+		OccurredAt:        existing.OccurredAt,
+		ReadFieldEditedAt: existing.FieldEditedAt,
+	}
+	if wins("category_id") {
+		p.CategoryID = helper.ToPgUUID(req.CategoryID)
+	}
+	if wins("amount") {
+		p.Amount = decimal.NewFromFloat(req.Amount)
+	}
+	if wins("currency") && req.Currency != "" {
+		p.Currency = req.Currency
+	}
+	if wins("description") {
+		p.Description = req.Description
+	}
+	if wins("notes") {
+		p.Notes = helper.ToPgText(req.Notes)
+	}
+	dateMoved := false
+	if wins("expense_date") {
+		if _, err := time.Parse("2006-01-02", req.ExpenseDate); err != nil {
+			return db.UpdateExpenseParams{}, fmt.Errorf("expense date: %w", err)
+		}
+		p.ExpenseDate = helper.ToPgDate(req.ExpenseDate)
+		dateMoved = !p.ExpenseDate.Time.Equal(existing.ExpenseDate.Time)
+	}
+	if wins("priority") {
+		p.Priority = req.Priority
+	}
+	if wins("status") {
+		p.Status = req.Status
+	}
+	if wins("is_debt") {
+		p.IsDebt = req.IsDebt
+	}
+	if wins("source_rule_id") {
+		p.SourceRuleID = helper.ToPgUUID(req.SourceRuleID)
+	}
+	date := p.ExpenseDate.Time.Format("2006-01-02")
+	if wins("time") {
+		p.OccurredAt, err = occurred.For(ctx, s.queries, userID, date, req.Time)
+	} else if dateMoved {
+		p.OccurredAt, err = occurred.Moved(ctx, s.queries, userID, existing.OccurredAt, date)
+	}
+	if err != nil {
+		return db.UpdateExpenseParams{}, err
+	}
+
 	conv, err := rates.ConvertForUpdate(ctx, s.rates, rates.Existing{
 		Currency: existing.Currency,
 		Date:     existing.ExpenseDate.Time,
 		Rate:     existing.ExchangeRate,
 		RateDate: existing.RateDate.Time,
-	}, currency, date, amount)
+	}, p.Currency, p.ExpenseDate.Time, p.Amount)
 	if err != nil {
-		return db.Expense{}, err
+		return db.UpdateExpenseParams{}, err
 	}
-	at, err := occurred.For(ctx, s.queries, userID, req.ExpenseDate, req.Time)
-	if err != nil {
-		return db.Expense{}, err
-	}
-	return s.queries.UpdateExpense(ctx, db.UpdateExpenseParams{
-		ID:           id,
-		UserID:       userID,
-		CategoryID:   helper.ToPgUUID(req.CategoryID),
-		Amount:       amount,
-		Currency:     conv.Currency,
-		ExchangeRate: conv.Rate,
-		AmountPhp:    conv.AmountPHP,
-		RateDate:     pgtype.Date{Time: conv.RateDate, Valid: true},
-		Description:  req.Description,
-		Notes:        helper.ToPgText(req.Notes),
-		ExpenseDate:  helper.ToPgDate(req.ExpenseDate),
-		Priority:     req.Priority,
-		Status:       req.Status,
-		IsDebt:       req.IsDebt,
-		SourceRuleID: helper.ToPgUUID(req.SourceRuleID),
-		OccurredAt:   at,
-	})
+	p.Currency = conv.Currency
+	p.ExchangeRate = conv.Rate
+	p.AmountPhp = conv.AmountPHP
+	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
+	p.FieldEditedAt = times.With(won, at)
+	return p, nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {

@@ -1,14 +1,14 @@
 -- name: CreateIncome :one
-INSERT INTO incomes (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+INSERT INTO incomes (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at, field_edited_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(sqlc.narg(field_edited_at)::jsonb, '{}'::jsonb))
 RETURNING *;
 
 -- name: CreateIncomeWithID :one
 -- A create with the web's id (ADR-0004). An id already taken inserts
 -- nothing and returns no row; the caller reads it back scoped to the owner
 -- to tell a resend from another owner's id.
-INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at, field_edited_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE(sqlc.narg(field_edited_at)::jsonb, '{}'::jsonb))
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
@@ -35,12 +35,17 @@ ORDER BY i.date DESC, i.occurred_at DESC NULLS LAST, i.created_at DESC
 LIMIT @page_limit OFFSET @page_offset;
 
 -- name: UpdateIncome :one
+-- Applies a merged edit (ADR-0004) only if the record's edit times are
+-- still the ones the merge read; no row means it moved or is gone.
 UPDATE incomes
-SET category_id = $3, amount = $4, currency = $5, exchange_rate = $6,
-    amount_php = $7, rate_date = $8, description = $9, notes = $10,
-    date = $11, priority = $12, status = $13, source_rule_id = $14, occurred_at = $15,
-    updated_at = now(), user_edited_at = now()
-WHERE id = $1 AND user_id = $2
+SET category_id = @category_id, amount = @amount, currency = @currency,
+    exchange_rate = @exchange_rate, amount_php = @amount_php, rate_date = @rate_date,
+    description = @description, notes = @notes, date = @date,
+    priority = @priority, status = @status,
+    source_rule_id = @source_rule_id, occurred_at = @occurred_at,
+    updated_at = now(), user_edited_at = now(),
+    field_edited_at = @field_edited_at
+WHERE id = @id AND user_id = @user_id AND field_edited_at = @read_field_edited_at
 RETURNING *;
 
 -- name: DeleteIncome :exec
@@ -49,7 +54,8 @@ WHERE id = $1 AND user_id = $2;
 
 -- name: SkipIncome :exec
 UPDATE incomes
-SET status = 'skipped', updated_at = now(), user_edited_at = now()
+SET status = 'skipped', updated_at = now(), user_edited_at = now(),
+    field_edited_at = field_edited_at || jsonb_build_object('status', now())
 WHERE id = $1 AND user_id = $2;
 
 -- name: CheckSkippedIncome :one

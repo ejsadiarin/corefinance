@@ -176,7 +176,11 @@ type Querier interface {
 	SkipExpenseEntries(ctx context.Context, arg SkipExpenseEntriesParams) error
 	SkipIncome(ctx context.Context, arg SkipIncomeParams) error
 	SkipIncomeEntries(ctx context.Context, arg SkipIncomeEntriesParams) error
+	// Applies a merged edit (ADR-0004) only if the record's edit times are
+	// still the ones the merge read; no row means it moved or is gone.
 	UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (Expense, error)
+	// Applies a merged edit (ADR-0004) only if the record's edit times are
+	// still the ones the merge read; no row means it moved or is gone.
 	UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Income, error)
 	UpdateRecurringExpenseRule(ctx context.Context, arg UpdateRecurringExpenseRuleParams) (Rule, error)
 	UpdateRecurringIncomeRule(ctx context.Context, arg UpdateRecurringIncomeRuleParams) (Rule, error)

@@ -76,3 +76,18 @@ func For(ctx context.Context, q db.Querier, owner uuid.UUID, date string, clock 
 	}
 	return At(date, clock, loc)
 }
+
+// Moved is a record's moment after its date moves to date with no new time
+// given: the same wall-clock time, read in the owner's zone, on the new
+// day; null stays null.
+func Moved(ctx context.Context, q db.Querier, owner uuid.UUID, was pgtype.Timestamptz, date string) (pgtype.Timestamptz, error) {
+	if !was.Valid {
+		return was, nil
+	}
+	loc, err := OwnerZone(ctx, q, owner)
+	if err != nil {
+		return pgtype.Timestamptz{}, err
+	}
+	clock := was.Time.In(loc).Format("15:04")
+	return At(date, &clock, loc)
+}

@@ -39,7 +39,7 @@ func (c *countingRates) Rate(_ context.Context, _ string, date time.Time) (rates
 }
 
 func postIncome(h *Handler, owner uuid.UUID, body string) *httptest.ResponseRecorder {
-	ctx := auth.WithUserID(context.Background(), owner)
+	ctx := auth.WithTimezone(auth.WithUserID(context.Background(), owner), "Asia/Manila")
 	req := httptest.NewRequest(http.MethodPost, "/api/budget/incomes", strings.NewReader(body)).WithContext(ctx)
 	rec := httptest.NewRecorder()
 	h.Create(rec, req)
