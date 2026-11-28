@@ -144,6 +144,12 @@ _Avoid_: rebuild, regenerate, cleanup
 The feed of rule entries in the order they were written, so the owner can review what their rules posted since they last looked.
 _Avoid_: inbox, activity log, notifications
 
+### Offline writes
+
+**Edit time**:
+When a field of an expense or income was last changed, by the device that changed it, capped at corefinance's clock. A write applies only to the fields where it is newer, so the latest edit of each field wins; a delete wins over any edit (ADR-0004). Creates may carry the web's own id, so the web's Outbox queue can resend safely (coregateway ADR-0009).
+_Avoid_: updated at, user edited at, version
+
 ### Export
 
 **Budget part**:
