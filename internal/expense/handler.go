@@ -25,6 +25,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if _, err := helper.ParseRecordID(req.ID); err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := category.CheckExpense(req.CategoryID); err != nil {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 		return
@@ -54,10 +58,15 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Debug("expense.Create: request received", "user_id", userID)
-	expense, err := h.service.Create(r.Context(), userID, req)
+	expense, created, err := h.service.Create(r.Context(), userID, req)
 	if err != nil {
 		slog.Error("expense.Create: failed", "error", err, "user_id", userID)
 		helper.RespondServiceError(w, err)
+		return
+	}
+	if !created {
+		slog.Info("expense.Create: resend of a saved expense", "id", expense.ID, "user_id", userID)
+		helper.RespondJSON(w, http.StatusOK, expense)
 		return
 	}
 	slog.Info("expense.Create: expense created", "id", expense.ID, "user_id", userID)

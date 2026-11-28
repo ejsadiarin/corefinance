@@ -104,6 +104,80 @@ func (q *Queries) CreateExpense(ctx context.Context, arg CreateExpenseParams) (E
 	return i, err
 }
 
+const createExpenseWithID = `-- name: CreateExpenseWithID :one
+INSERT INTO expenses (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+ON CONFLICT (id) DO NOTHING
+RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at
+`
+
+type CreateExpenseWithIDParams struct {
+	ID           uuid.UUID          `db:"id" json:"id"`
+	UserID       uuid.UUID          `db:"user_id" json:"user_id"`
+	CategoryID   pgtype.UUID        `db:"category_id" json:"category_id"`
+	Amount       decimal.Decimal    `db:"amount" json:"amount"`
+	Currency     string             `db:"currency" json:"currency"`
+	ExchangeRate decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
+	AmountPhp    decimal.Decimal    `db:"amount_php" json:"amount_php"`
+	RateDate     pgtype.Date        `db:"rate_date" json:"rate_date"`
+	Description  string             `db:"description" json:"description"`
+	Notes        pgtype.Text        `db:"notes" json:"notes"`
+	ExpenseDate  pgtype.Date        `db:"expense_date" json:"expense_date"`
+	Priority     string             `db:"priority" json:"priority"`
+	Status       string             `db:"status" json:"status"`
+	IsDebt       bool               `db:"is_debt" json:"is_debt"`
+	SourceRuleID pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
+	OccurredAt   pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
+}
+
+// A create with the web's id (ADR-0004). An id already taken inserts
+// nothing and returns no row; the caller reads it back scoped to the owner
+// to tell a resend from another owner's id.
+func (q *Queries) CreateExpenseWithID(ctx context.Context, arg CreateExpenseWithIDParams) (Expense, error) {
+	row := q.db.QueryRow(ctx, createExpenseWithID,
+		arg.ID,
+		arg.UserID,
+		arg.CategoryID,
+		arg.Amount,
+		arg.Currency,
+		arg.ExchangeRate,
+		arg.AmountPhp,
+		arg.RateDate,
+		arg.Description,
+		arg.Notes,
+		arg.ExpenseDate,
+		arg.Priority,
+		arg.Status,
+		arg.IsDebt,
+		arg.SourceRuleID,
+		arg.OccurredAt,
+	)
+	var i Expense
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CategoryID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.Notes,
+		&i.ExpenseDate,
+		&i.Priority,
+		&i.Status,
+		&i.IsDebt,
+		&i.SourceRuleID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserEditedAt,
+		&i.Txid,
+		&i.ExchangeRate,
+		&i.AmountPhp,
+		&i.RateDate,
+		&i.OccurredAt,
+	)
+	return i, err
+}
+
 const deleteExpense = `-- name: DeleteExpense :exec
 DELETE FROM expenses
 WHERE id = $1 AND user_id = $2
@@ -244,6 +318,44 @@ func (q *Queries) GetExpenseStatsByCategory(ctx context.Context, arg GetExpenseS
 		return nil, err
 	}
 	return items, nil
+}
+
+const getOwnExpense = `-- name: GetOwnExpense :one
+SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at FROM expenses
+WHERE id = $1 AND user_id = $2
+`
+
+type GetOwnExpenseParams struct {
+	ID     uuid.UUID `db:"id" json:"id"`
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) GetOwnExpense(ctx context.Context, arg GetOwnExpenseParams) (Expense, error) {
+	row := q.db.QueryRow(ctx, getOwnExpense, arg.ID, arg.UserID)
+	var i Expense
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CategoryID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.Notes,
+		&i.ExpenseDate,
+		&i.Priority,
+		&i.Status,
+		&i.IsDebt,
+		&i.SourceRuleID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserEditedAt,
+		&i.Txid,
+		&i.ExchangeRate,
+		&i.AmountPhp,
+		&i.RateDate,
+		&i.OccurredAt,
+	)
+	return i, err
 }
 
 const getTotalExpensesByDateRange = `-- name: GetTotalExpensesByDateRange :one

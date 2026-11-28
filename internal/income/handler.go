@@ -26,6 +26,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if _, err := helper.ParseRecordID(req.ID); err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := category.CheckIncome(req.CategoryID); err != nil {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 		return
@@ -55,10 +59,15 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Debug("income.Create: request received", "user_id", userID)
-	income, err := h.service.Create(r.Context(), userID, req)
+	income, created, err := h.service.Create(r.Context(), userID, req)
 	if err != nil {
 		slog.Error("income.Create: failed", "error", err, "user_id", userID)
 		helper.RespondServiceError(w, err)
+		return
+	}
+	if !created {
+		slog.Info("income.Create: resend of a saved income", "id", income.ID, "user_id", userID)
+		helper.RespondJSON(w, http.StatusOK, income)
 		return
 	}
 	slog.Info("income.Create: income created", "id", income.ID, "user_id", userID)

@@ -31,7 +31,7 @@ func TestCreate_TimeIsStoredAsTheMomentInTheOwnersZone_Integration(t *testing.T)
 	pool := testutil.SetupTestDB(t)
 	svc := NewService(db.New(pool))
 
-	created, err := svc.Create(manila(), uuid.New(), CreateRequest{
+	created, _, err := svc.Create(manila(), uuid.New(), CreateRequest{
 		Amount: 250, Currency: "PHP", Description: "late dinner", ExpenseDate: "2026-11-24",
 		Time: clock("23:30"), Priority: "want", Status: "posted",
 	})
@@ -51,7 +51,7 @@ func TestUpdate_SetsOrClearsTheTime_Integration(t *testing.T) {
 		Amount: 250, Currency: "PHP", Description: "lunch", ExpenseDate: "2026-11-24",
 		Priority: "want", Status: "posted",
 	}
-	created, err := svc.Create(manila(), owner, req)
+	created, _, err := svc.Create(manila(), owner, req)
 	require.NoError(t, err)
 	assert.False(t, created.OccurredAt.Valid, "no time given")
 
@@ -73,7 +73,7 @@ func TestCreate_InvalidTimeWritesNothing_Integration(t *testing.T) {
 	pool := testutil.SetupTestDB(t)
 	owner := uuid.New()
 	for _, bad := range []string{"24:00", "7pm", "12:5"} {
-		_, err := NewService(db.New(pool)).Create(manila(), owner, CreateRequest{
+		_, _, err := NewService(db.New(pool)).Create(manila(), owner, CreateRequest{
 			Amount: 1, Currency: "PHP", Description: "x", ExpenseDate: "2026-11-24",
 			Time: clock(bad), Priority: "want", Status: "posted",
 		})
@@ -122,7 +122,7 @@ func TestList_OrdersByTimeWithinADay_Integration(t *testing.T) {
 	svc := NewService(db.New(pool))
 	owner := uuid.New()
 	add := func(desc, date string, at *string) {
-		_, err := svc.Create(manila(), owner, CreateRequest{
+		_, _, err := svc.Create(manila(), owner, CreateRequest{
 			Amount: 1, Currency: "PHP", Description: desc, ExpenseDate: date,
 			Time: at, Priority: "want", Status: "posted",
 		})

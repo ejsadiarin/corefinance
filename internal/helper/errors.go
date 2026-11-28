@@ -6,8 +6,30 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ejsadiarin/corefinance/internal/rates"
 )
+
+// ErrIDTaken is a create whose id another owner already holds (ADR-0004).
+// It answers a plain 409 that says nothing about that record.
+var ErrIDTaken = errors.New("id already in use")
+
+// ErrBadRecordID is a create id that is not a UUID, or is the nil UUID.
+var ErrBadRecordID = errors.New("id must be a non-nil UUID")
+
+// ParseRecordID reads the optional id a create carries (ADR-0004): nil when
+// absent, so the service picks one.
+func ParseRecordID(raw *string) (*uuid.UUID, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	id, err := uuid.Parse(*raw)
+	if err != nil || id == uuid.Nil {
+		return nil, ErrBadRecordID
+	}
+	return &id, nil
+}
 
 // ValidateDate checks a YYYY-MM-DD date.
 func ValidateDate(value, fieldName string) error {
@@ -21,13 +43,15 @@ func ValidateDate(value, fieldName string) error {
 }
 
 // RespondServiceError maps the exchange-rate refusals to the client statuses
-// ADR-0003 promises, and everything else to 500.
+// ADR-0003 promises, a taken id to 409 (ADR-0004), and everything else to 500.
 func RespondServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, rates.ErrUnsupportedCurrency):
 		RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, rates.ErrRateUnavailable):
 		RespondErrorJSON(w, http.StatusBadGateway, err.Error())
+	case errors.Is(err, ErrIDTaken):
+		RespondErrorJSON(w, http.StatusConflict, ErrIDTaken.Error())
 	default:
 		RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
 	}

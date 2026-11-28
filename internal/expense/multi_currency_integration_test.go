@@ -28,7 +28,7 @@ func TestCreate_ProviderFailureWritesNothing_Integration(t *testing.T) {
 	q := db.New(pool)
 	user := uuid.New()
 
-	_, err := NewServiceWithRates(q, failingRates{}).Create(ctx, user, CreateRequest{
+	_, _, err := NewServiceWithRates(q, failingRates{}).Create(ctx, user, CreateRequest{
 		Amount: 100, Currency: "USD", Description: "gift", ExpenseDate: "2026-07-12",
 		Priority: "want", Status: "posted",
 	})
@@ -46,7 +46,7 @@ func TestCreate_StoresFixedRate_Integration(t *testing.T) {
 	q := db.New(pool)
 	user := uuid.New()
 
-	created, err := NewServiceWithRates(q, tripRates{}).Create(ctx, user, CreateRequest{
+	created, _, err := NewServiceWithRates(q, tripRates{}).Create(ctx, user, CreateRequest{
 		Amount: 100, Currency: "USD", Description: "gift", ExpenseDate: "2026-07-12",
 		Priority: "want", Status: "posted",
 	})

@@ -101,6 +101,77 @@ func (q *Queries) CreateIncome(ctx context.Context, arg CreateIncomeParams) (Inc
 	return i, err
 }
 
+const createIncomeWithID = `-- name: CreateIncomeWithID :one
+INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+ON CONFLICT (id) DO NOTHING
+RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at
+`
+
+type CreateIncomeWithIDParams struct {
+	ID           uuid.UUID          `db:"id" json:"id"`
+	UserID       uuid.UUID          `db:"user_id" json:"user_id"`
+	CategoryID   pgtype.UUID        `db:"category_id" json:"category_id"`
+	Amount       decimal.Decimal    `db:"amount" json:"amount"`
+	Currency     string             `db:"currency" json:"currency"`
+	ExchangeRate decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
+	AmountPhp    decimal.Decimal    `db:"amount_php" json:"amount_php"`
+	RateDate     pgtype.Date        `db:"rate_date" json:"rate_date"`
+	Description  string             `db:"description" json:"description"`
+	Notes        pgtype.Text        `db:"notes" json:"notes"`
+	Date         pgtype.Date        `db:"date" json:"date"`
+	Priority     string             `db:"priority" json:"priority"`
+	Status       string             `db:"status" json:"status"`
+	SourceRuleID pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
+	OccurredAt   pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
+}
+
+// A create with the web's id (ADR-0004). An id already taken inserts
+// nothing and returns no row; the caller reads it back scoped to the owner
+// to tell a resend from another owner's id.
+func (q *Queries) CreateIncomeWithID(ctx context.Context, arg CreateIncomeWithIDParams) (Income, error) {
+	row := q.db.QueryRow(ctx, createIncomeWithID,
+		arg.ID,
+		arg.UserID,
+		arg.CategoryID,
+		arg.Amount,
+		arg.Currency,
+		arg.ExchangeRate,
+		arg.AmountPhp,
+		arg.RateDate,
+		arg.Description,
+		arg.Notes,
+		arg.Date,
+		arg.Priority,
+		arg.Status,
+		arg.SourceRuleID,
+		arg.OccurredAt,
+	)
+	var i Income
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CategoryID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.Notes,
+		&i.Date,
+		&i.Priority,
+		&i.Status,
+		&i.SourceRuleID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserEditedAt,
+		&i.Txid,
+		&i.ExchangeRate,
+		&i.AmountPhp,
+		&i.RateDate,
+		&i.OccurredAt,
+	)
+	return i, err
+}
+
 const deleteIncome = `-- name: DeleteIncome :exec
 DELETE FROM incomes
 WHERE id = $1 AND user_id = $2
@@ -238,6 +309,43 @@ func (q *Queries) GetIncomeOccurrences(ctx context.Context, arg GetIncomeOccurre
 		return nil, err
 	}
 	return items, nil
+}
+
+const getOwnIncome = `-- name: GetOwnIncome :one
+SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at FROM incomes
+WHERE id = $1 AND user_id = $2
+`
+
+type GetOwnIncomeParams struct {
+	ID     uuid.UUID `db:"id" json:"id"`
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) GetOwnIncome(ctx context.Context, arg GetOwnIncomeParams) (Income, error) {
+	row := q.db.QueryRow(ctx, getOwnIncome, arg.ID, arg.UserID)
+	var i Income
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CategoryID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.Notes,
+		&i.Date,
+		&i.Priority,
+		&i.Status,
+		&i.SourceRuleID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserEditedAt,
+		&i.Txid,
+		&i.ExchangeRate,
+		&i.AmountPhp,
+		&i.RateDate,
+		&i.OccurredAt,
+	)
+	return i, err
 }
 
 const getTotalIncomesByDateRange = `-- name: GetTotalIncomesByDateRange :one

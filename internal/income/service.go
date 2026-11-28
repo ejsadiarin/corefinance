@@ -2,11 +2,13 @@ package income
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
@@ -38,18 +40,31 @@ func (s *Service) conversion(ctx context.Context, currency, date string, amount 
 	return rates.Convert(ctx, s.rates, currency, d, amount)
 }
 
-func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Income, error) {
+// Create saves a new income, or, when req.ID is one the owner already holds,
+// returns that record unchanged with created false: a resend from the web's
+// Outbox queue (ADR-0004). An id another owner holds is helper.ErrIDTaken.
+// A record whose rate can't be fetched writes nothing (ADR-0003).
+func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Income, bool, error) {
 	slog.Debug("income.Service.Create", "user_id", userID)
+	id, err := helper.ParseRecordID(req.ID)
+	if err != nil {
+		return db.Income{}, false, err
+	}
+	if id != nil {
+		if held, found, err := s.own(ctx, *id, userID); err != nil || found {
+			return held, false, err
+		}
+	}
 	amount := decimal.NewFromFloat(req.Amount)
 	conv, err := s.conversion(ctx, req.Currency, req.Date, amount)
 	if err != nil {
-		return db.Income{}, err
+		return db.Income{}, false, err
 	}
 	at, err := occurred.For(ctx, s.queries, userID, req.Date, req.Time)
 	if err != nil {
-		return db.Income{}, err
+		return db.Income{}, false, err
 	}
-	return s.queries.CreateIncome(ctx, db.CreateIncomeParams{
+	params := db.CreateIncomeParams{
 		UserID:       userID,
 		CategoryID:   helper.ToPgUUID(req.CategoryID),
 		Amount:       amount,
@@ -64,7 +79,60 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		Status:       req.Status,
 		SourceRuleID: helper.ToPgUUID(req.SourceRuleID),
 		OccurredAt:   at,
-	})
+	}
+	if id == nil {
+		created, err := s.queries.CreateIncome(ctx, params)
+		return created, err == nil, err
+	}
+	created, err := s.queries.CreateIncomeWithID(ctx, withID(*id, params))
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The id is taken: by a racing resend of the owner's, or by another
+		// owner's record.
+		held, found, err := s.own(ctx, *id, userID)
+		if err != nil {
+			return db.Income{}, false, err
+		}
+		if !found {
+			return db.Income{}, false, helper.ErrIDTaken
+		}
+		return held, false, nil
+	}
+	if err != nil {
+		return db.Income{}, false, err
+	}
+	return created, true, nil
+}
+
+func withID(id uuid.UUID, p db.CreateIncomeParams) db.CreateIncomeWithIDParams {
+	return db.CreateIncomeWithIDParams{
+		ID:           id,
+		UserID:       p.UserID,
+		CategoryID:   p.CategoryID,
+		Amount:       p.Amount,
+		Currency:     p.Currency,
+		ExchangeRate: p.ExchangeRate,
+		AmountPhp:    p.AmountPhp,
+		RateDate:     p.RateDate,
+		Description:  p.Description,
+		Notes:        p.Notes,
+		Date:         p.Date,
+		Priority:     p.Priority,
+		Status:       p.Status,
+		SourceRuleID: p.SourceRuleID,
+		OccurredAt:   p.OccurredAt,
+	}
+}
+
+// own is the owner's income with id, if they hold one.
+func (s *Service) own(ctx context.Context, id, userID uuid.UUID) (db.Income, bool, error) {
+	held, err := s.queries.GetOwnIncome(ctx, db.GetOwnIncomeParams{ID: id, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Income{}, false, nil
+	}
+	if err != nil {
+		return db.Income{}, false, err
+	}
+	return held, true, nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID, userID uuid.UUID) (db.GetIncomeRow, error) {

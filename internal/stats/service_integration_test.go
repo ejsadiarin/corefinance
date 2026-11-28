@@ -794,13 +794,13 @@ func TestStatsService_MultiCurrencyTripFixture_Integration(t *testing.T) {
 	incomeSvc := income.NewServiceWithRates(q, tripRates{})
 	expenseSvc := expense.NewServiceWithRates(q, tripRates{})
 
-	_, err := incomeSvc.Create(ctx, user, income.CreateRequest{
+	_, _, err := incomeSvc.Create(ctx, user, income.CreateRequest{
 		Amount: 1000, Currency: "USD", Description: "trip fund", Date: "2026-11-16",
 		Priority: "need", Status: "posted",
 	})
 	require.NoError(t, err)
 	for day := 18; day <= 23; day++ {
-		_, err := expenseSvc.Create(ctx, user, expense.CreateRequest{
+		_, _, err := expenseSvc.Create(ctx, user, expense.CreateRequest{
 			Amount: 10000, Currency: "JPY", Description: "Japan trip",
 			ExpenseDate: time.Date(2026, 11, day, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
 			Priority:    "want", Status: "posted",

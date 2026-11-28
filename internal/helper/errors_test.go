@@ -20,6 +20,7 @@ func TestRespondServiceError(t *testing.T) {
 	}{
 		{"unsupported currency", fmt.Errorf("create: %w", rates.ErrUnsupportedCurrency), http.StatusBadRequest},
 		{"provider down", fmt.Errorf("create: %w", rates.ErrRateUnavailable), http.StatusBadGateway},
+		{"id another owner holds", ErrIDTaken, http.StatusConflict},
 		{"anything else", errors.New("database down"), http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

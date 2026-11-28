@@ -61,7 +61,7 @@ func TestCreate_Success(t *testing.T) {
 	}
 	svc := NewService(mq)
 
-	result, err := svc.Create(context.Background(), userID, CreateRequest{
+	result, _, err := svc.Create(context.Background(), userID, CreateRequest{
 		CategoryID:   &catID,
 		Amount:       50000,
 		Currency:     "PHP",
@@ -92,7 +92,7 @@ func TestCreate_USDConvertsAtTheRecordDate(t *testing.T) {
 	}}
 	svc := NewServiceWithRates(mq, provider)
 
-	_, err := svc.Create(context.Background(), uuid.New(), CreateRequest{
+	_, _, err := svc.Create(context.Background(), uuid.New(), CreateRequest{
 		Amount: 100, Currency: "usd", Description: "gift", Date: "2026-07-12",
 		Priority: "want", Status: "posted",
 	})
@@ -138,7 +138,7 @@ func TestCreate_Error(t *testing.T) {
 	}
 	svc := NewService(mq)
 
-	_, err := svc.Create(context.Background(), userID, CreateRequest{
+	_, _, err := svc.Create(context.Background(), userID, CreateRequest{
 		Amount:      10.0,
 		Currency:    "PHP",
 		Description: "test",
@@ -161,7 +161,7 @@ func TestCreate_NilOptionalFields(t *testing.T) {
 	}
 	svc := NewService(mq)
 
-	_, err := svc.Create(context.Background(), userID, CreateRequest{
+	_, _, err := svc.Create(context.Background(), userID, CreateRequest{
 		Amount:      10,
 		Currency:    "PHP",
 		Description: "test",

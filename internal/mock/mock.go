@@ -43,6 +43,10 @@ type MockQuerier struct {
 	GetExpenseStatsByCategoryFn           func(ctx context.Context, arg db.GetExpenseStatsByCategoryParams) ([]db.GetExpenseStatsByCategoryRow, error)
 	GetFiftyThirtyTwentyFn                func(ctx context.Context, arg db.GetFiftyThirtyTwentyParams) (db.GetFiftyThirtyTwentyRow, error)
 	GetIncomeFn                           func(ctx context.Context, arg db.GetIncomeParams) (db.GetIncomeRow, error)
+	CreateExpenseWithIDFn                 func(ctx context.Context, arg db.CreateExpenseWithIDParams) (db.Expense, error)
+	CreateIncomeWithIDFn                  func(ctx context.Context, arg db.CreateIncomeWithIDParams) (db.Income, error)
+	GetOwnExpenseFn                       func(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error)
+	GetOwnIncomeFn                        func(ctx context.Context, arg db.GetOwnIncomeParams) (db.Income, error)
 	ListRuleEntriesFn                     func(ctx context.Context, arg db.ListRuleEntriesParams) ([]db.ListRuleEntriesRow, error)
 	ListCashFlowBucketsFn                 func(ctx context.Context, arg db.ListCashFlowBucketsParams) ([]db.ListCashFlowBucketsRow, error)
 	ListRuleEntryDatesFn                  func(ctx context.Context, arg db.ListRuleEntryDatesParams) ([]db.ListRuleEntryDatesRow, error)
@@ -181,6 +185,22 @@ func (m *MockQuerier) GetMoneyOnHand(ctx context.Context, arg db.GetMoneyOnHandP
 
 func (m *MockQuerier) GetExpense(ctx context.Context, arg db.GetExpenseParams) (db.GetExpenseRow, error) {
 	return m.GetExpenseFn(ctx, arg)
+}
+
+func (m *MockQuerier) CreateExpenseWithID(ctx context.Context, arg db.CreateExpenseWithIDParams) (db.Expense, error) {
+	return m.CreateExpenseWithIDFn(ctx, arg)
+}
+
+func (m *MockQuerier) CreateIncomeWithID(ctx context.Context, arg db.CreateIncomeWithIDParams) (db.Income, error) {
+	return m.CreateIncomeWithIDFn(ctx, arg)
+}
+
+func (m *MockQuerier) GetOwnExpense(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error) {
+	return m.GetOwnExpenseFn(ctx, arg)
+}
+
+func (m *MockQuerier) GetOwnIncome(ctx context.Context, arg db.GetOwnIncomeParams) (db.Income, error) {
+	return m.GetOwnIncomeFn(ctx, arg)
 }
 
 func (m *MockQuerier) GetExpenseStatsByCategory(ctx context.Context, arg db.GetExpenseStatsByCategoryParams) ([]db.GetExpenseStatsByCategoryRow, error) {

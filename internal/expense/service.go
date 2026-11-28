@@ -2,11 +2,13 @@ package expense
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
@@ -38,18 +40,31 @@ func (s *Service) conversion(ctx context.Context, currency, date string, amount 
 	return rates.Convert(ctx, s.rates, currency, d, amount)
 }
 
-func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Expense, error) {
+// Create saves a new expense, or, when req.ID is one the owner already holds,
+// returns that record unchanged with created false: a resend from the web's
+// Outbox queue (ADR-0004). An id another owner holds is helper.ErrIDTaken.
+// A record whose rate can't be fetched writes nothing (ADR-0003).
+func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Expense, bool, error) {
 	slog.Debug("expense.Service.Create", "user_id", userID)
+	id, err := helper.ParseRecordID(req.ID)
+	if err != nil {
+		return db.Expense{}, false, err
+	}
+	if id != nil {
+		if held, found, err := s.own(ctx, *id, userID); err != nil || found {
+			return held, false, err
+		}
+	}
 	amount := decimal.NewFromFloat(req.Amount)
 	conv, err := s.conversion(ctx, req.Currency, req.ExpenseDate, amount)
 	if err != nil {
-		return db.Expense{}, err
+		return db.Expense{}, false, err
 	}
 	at, err := occurred.For(ctx, s.queries, userID, req.ExpenseDate, req.Time)
 	if err != nil {
-		return db.Expense{}, err
+		return db.Expense{}, false, err
 	}
-	return s.queries.CreateExpense(ctx, db.CreateExpenseParams{
+	params := db.CreateExpenseParams{
 		UserID:       userID,
 		CategoryID:   helper.ToPgUUID(req.CategoryID),
 		Amount:       amount,
@@ -65,7 +80,61 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		IsDebt:       req.IsDebt,
 		SourceRuleID: helper.ToPgUUID(req.SourceRuleID),
 		OccurredAt:   at,
-	})
+	}
+	if id == nil {
+		created, err := s.queries.CreateExpense(ctx, params)
+		return created, err == nil, err
+	}
+	created, err := s.queries.CreateExpenseWithID(ctx, withID(*id, params))
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The id is taken: by a racing resend of the owner's, or by another
+		// owner's record.
+		held, found, err := s.own(ctx, *id, userID)
+		if err != nil {
+			return db.Expense{}, false, err
+		}
+		if !found {
+			return db.Expense{}, false, helper.ErrIDTaken
+		}
+		return held, false, nil
+	}
+	if err != nil {
+		return db.Expense{}, false, err
+	}
+	return created, true, nil
+}
+
+func withID(id uuid.UUID, p db.CreateExpenseParams) db.CreateExpenseWithIDParams {
+	return db.CreateExpenseWithIDParams{
+		ID:           id,
+		UserID:       p.UserID,
+		CategoryID:   p.CategoryID,
+		Amount:       p.Amount,
+		Currency:     p.Currency,
+		ExchangeRate: p.ExchangeRate,
+		AmountPhp:    p.AmountPhp,
+		RateDate:     p.RateDate,
+		Description:  p.Description,
+		Notes:        p.Notes,
+		ExpenseDate:  p.ExpenseDate,
+		Priority:     p.Priority,
+		Status:       p.Status,
+		IsDebt:       p.IsDebt,
+		SourceRuleID: p.SourceRuleID,
+		OccurredAt:   p.OccurredAt,
+	}
+}
+
+// own is the owner's expense with id, if they hold one.
+func (s *Service) own(ctx context.Context, id, userID uuid.UUID) (db.Expense, bool, error) {
+	held, err := s.queries.GetOwnExpense(ctx, db.GetOwnExpenseParams{ID: id, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Expense{}, false, nil
+	}
+	if err != nil {
+		return db.Expense{}, false, err
+	}
+	return held, true, nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID, userID uuid.UUID) (db.GetExpenseRow, error) {

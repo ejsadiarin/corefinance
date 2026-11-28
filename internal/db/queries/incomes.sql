@@ -3,6 +3,19 @@ INSERT INTO incomes (user_id, category_id, amount, currency, exchange_rate, amou
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
 
+-- name: CreateIncomeWithID :one
+-- A create with the web's id (ADR-0004). An id already taken inserts
+-- nothing and returns no row; the caller reads it back scoped to the owner
+-- to tell a resend from another owner's id.
+INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+ON CONFLICT (id) DO NOTHING
+RETURNING *;
+
+-- name: GetOwnIncome :one
+SELECT * FROM incomes
+WHERE id = $1 AND user_id = $2;
+
 -- name: GetIncome :one
 SELECT i.*, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
 FROM incomes i

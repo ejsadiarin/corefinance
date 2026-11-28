@@ -27,7 +27,7 @@ func TestIncomeTime_CreateAndUpdate_Integration(t *testing.T) {
 	ctx := auth.WithTimezone(context.Background(), "Asia/Manila")
 	owner := uuid.New()
 
-	created, err := svc.Create(ctx, owner, CreateRequest{
+	created, _, err := svc.Create(ctx, owner, CreateRequest{
 		Amount: 1000, Currency: "PHP", Description: "pay", Date: "2026-11-30",
 		Time: clock("00:30"), Priority: "need", Status: "posted",
 	})

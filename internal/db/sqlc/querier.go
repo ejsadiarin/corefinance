@@ -22,8 +22,16 @@ type Querier interface {
 	CreateExpense(ctx context.Context, arg CreateExpenseParams) (Expense, error)
 	// Rule-entry inserts (ADR-0001). The materialize pass is their only caller.
 	CreateExpenseInstance(ctx context.Context, arg CreateExpenseInstanceParams) (int64, error)
+	// A create with the web's id (ADR-0004). An id already taken inserts
+	// nothing and returns no row; the caller reads it back scoped to the owner
+	// to tell a resend from another owner's id.
+	CreateExpenseWithID(ctx context.Context, arg CreateExpenseWithIDParams) (Expense, error)
 	CreateIncome(ctx context.Context, arg CreateIncomeParams) (Income, error)
 	CreateIncomeInstance(ctx context.Context, arg CreateIncomeInstanceParams) (int64, error)
+	// A create with the web's id (ADR-0004). An id already taken inserts
+	// nothing and returns no row; the caller reads it back scoped to the owner
+	// to tell a resend from another owner's id.
+	CreateIncomeWithID(ctx context.Context, arg CreateIncomeWithIDParams) (Income, error)
 	// Expense rules: the rules of kind 'expense' (ADR-0001). Every query names
 	// the kind, so an income rule's id never matches here.
 	CreateRecurringExpenseRule(ctx context.Context, arg CreateRecurringExpenseRuleParams) (Rule, error)
@@ -55,6 +63,8 @@ type Querier interface {
 	GetMonthOverMonthTrends(ctx context.Context, arg GetMonthOverMonthTrendsParams) ([]GetMonthOverMonthTrendsRow, error)
 	// The earliest next occurrence still to come, if any (NULL when none).
 	GetNextWake(ctx context.Context, now pgtype.Timestamptz) (pgtype.Timestamptz, error)
+	GetOwnExpense(ctx context.Context, arg GetOwnExpenseParams) (Expense, error)
+	GetOwnIncome(ctx context.Context, arg GetOwnIncomeParams) (Income, error)
 	// The period's posted income, what is spent through today, expenses still
 	// ahead in the period, and the previous period's spent at the same point and
 	// in full. Reimbursements are returned separately so the service can net

@@ -6,6 +6,9 @@ import (
 )
 
 type CreateRequest struct {
+	// ID is the web's pick for the new record (ADR-0004); absent, the
+	// service picks one.
+	ID          *string `json:"id,omitempty"`
 	CategoryID  *string `json:"category_id,omitempty"`
 	Amount      float64 `json:"amount"`
 	Currency    string  `json:"currency"`
