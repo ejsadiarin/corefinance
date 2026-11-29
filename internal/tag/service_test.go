@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
+	"github.com/ejsadiarin/corefinance/internal/helper"
 	"github.com/ejsadiarin/corefinance/internal/mock"
 )
 
@@ -34,11 +36,12 @@ func TestTagService_Create(t *testing.T) {
 			},
 		}
 		svc := NewService(m)
-		result, err := svc.Create(context.Background(), userID, CreateRequest{
+		result, created, err := svc.Create(context.Background(), userID, CreateRequest{
 			Name:  "Urgent",
 			Color: &color,
 		})
 		require.NoError(t, err)
+		assert.True(t, created)
 		assert.Equal(t, tagID, result.ID)
 		assert.Equal(t, "Urgent", result.Name)
 	})
@@ -51,8 +54,9 @@ func TestTagService_Create(t *testing.T) {
 			},
 		}
 		svc := NewService(m)
-		result, err := svc.Create(context.Background(), userID, CreateRequest{Name: "NoColor"})
+		result, created, err := svc.Create(context.Background(), userID, CreateRequest{Name: "NoColor"})
 		require.NoError(t, err)
+		assert.True(t, created)
 		assert.Equal(t, "NoColor", result.Name)
 	})
 
@@ -63,8 +67,68 @@ func TestTagService_Create(t *testing.T) {
 			},
 		}
 		svc := NewService(m)
-		_, err := svc.Create(context.Background(), userID, CreateRequest{Name: "X"})
+		_, _, err := svc.Create(context.Background(), userID, CreateRequest{Name: "X"})
 		require.Error(t, err)
+	})
+
+	t.Run("with the web's id", func(t *testing.T) {
+		id := uuid.NewString()
+		want := uuid.MustParse(id)
+		m := &mock.MockQuerier{
+			CreateTagWithIDFn: func(ctx context.Context, arg db.CreateTagWithIDParams) (db.Tag, error) {
+				assert.Equal(t, want, arg.ID)
+				assert.Equal(t, userID, arg.UserID)
+				return db.Tag{ID: want, UserID: userID, Name: "Urgent"}, nil
+			},
+		}
+		svc := NewService(m)
+		result, created, err := svc.Create(context.Background(), userID, CreateRequest{ID: &id, Name: "Urgent"})
+		require.NoError(t, err)
+		assert.True(t, created)
+		assert.Equal(t, want, result.ID)
+	})
+
+	t.Run("a resend returns the owner's tag", func(t *testing.T) {
+		id := uuid.NewString()
+		want := uuid.MustParse(id)
+		m := &mock.MockQuerier{
+			CreateTagWithIDFn: func(ctx context.Context, arg db.CreateTagWithIDParams) (db.Tag, error) {
+				return db.Tag{}, pgx.ErrNoRows
+			},
+			GetTagFn: func(ctx context.Context, arg db.GetTagParams) (db.Tag, error) {
+				assert.Equal(t, want, arg.ID)
+				assert.Equal(t, userID, arg.UserID)
+				return db.Tag{ID: want, UserID: userID, Name: "Urgent"}, nil
+			},
+		}
+		svc := NewService(m)
+		result, created, err := svc.Create(context.Background(), userID, CreateRequest{ID: &id, Name: "Other"})
+		require.NoError(t, err)
+		assert.False(t, created)
+		assert.Equal(t, "Urgent", result.Name)
+	})
+
+	t.Run("another owner's id is taken", func(t *testing.T) {
+		id := uuid.NewString()
+		m := &mock.MockQuerier{
+			CreateTagWithIDFn: func(ctx context.Context, arg db.CreateTagWithIDParams) (db.Tag, error) {
+				return db.Tag{}, pgx.ErrNoRows
+			},
+			GetTagFn: func(ctx context.Context, arg db.GetTagParams) (db.Tag, error) {
+				return db.Tag{}, pgx.ErrNoRows
+			},
+		}
+		svc := NewService(m)
+		_, _, err := svc.Create(context.Background(), userID, CreateRequest{ID: &id, Name: "Mine"})
+		assert.ErrorIs(t, err, helper.ErrIDTaken)
+	})
+
+	t.Run("a bad id is refused before any write", func(t *testing.T) {
+		for _, bad := range []string{"nope", uuid.Nil.String()} {
+			svc := NewService(&mock.MockQuerier{})
+			_, _, err := svc.Create(context.Background(), userID, CreateRequest{ID: &bad, Name: "X"})
+			assert.ErrorIs(t, err, helper.ErrBadRecordID)
+		}
 	})
 }
 

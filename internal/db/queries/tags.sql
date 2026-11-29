@@ -3,6 +3,15 @@ INSERT INTO tags (user_id, name, color)
 VALUES ($1, $2, $3)
 RETURNING *;
 
+-- name: CreateTagWithID :one
+-- A create with the web's id (ADR-0004). An id already taken inserts
+-- nothing and returns no row; the caller reads it back scoped to the owner
+-- to tell a resend from another owner's id.
+INSERT INTO tags (id, user_id, name, color)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO NOTHING
+RETURNING *;
+
 -- name: ListTags :many
 SELECT * FROM tags
 WHERE user_id = $1

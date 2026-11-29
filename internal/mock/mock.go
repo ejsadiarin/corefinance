@@ -32,6 +32,7 @@ type MockQuerier struct {
 	CreateRecurringExpenseRuleFn          func(ctx context.Context, arg db.CreateRecurringExpenseRuleParams) (db.Rule, error)
 	CreateRecurringIncomeRuleFn           func(ctx context.Context, arg db.CreateRecurringIncomeRuleParams) (db.Rule, error)
 	CreateTagFn                           func(ctx context.Context, arg db.CreateTagParams) (db.Tag, error)
+	CreateTagWithIDFn                     func(ctx context.Context, arg db.CreateTagWithIDParams) (db.Tag, error)
 	DeleteExpenseFn                       func(ctx context.Context, arg db.DeleteExpenseParams) error
 	DeleteIncomeFn                        func(ctx context.Context, arg db.DeleteIncomeParams) error
 	DeleteRecurringExpenseRuleFn          func(ctx context.Context, arg db.DeleteRecurringExpenseRuleParams) error
@@ -153,6 +154,10 @@ func (m *MockQuerier) CreateRecurringIncomeRule(ctx context.Context, arg db.Crea
 
 func (m *MockQuerier) CreateTag(ctx context.Context, arg db.CreateTagParams) (db.Tag, error) {
 	return m.CreateTagFn(ctx, arg)
+}
+
+func (m *MockQuerier) CreateTagWithID(ctx context.Context, arg db.CreateTagWithIDParams) (db.Tag, error) {
+	return m.CreateTagWithIDFn(ctx, arg)
 }
 
 func (m *MockQuerier) DeleteExpense(ctx context.Context, arg db.DeleteExpenseParams) error {

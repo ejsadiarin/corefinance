@@ -37,6 +37,41 @@ func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (Tag, erro
 	return i, err
 }
 
+const createTagWithID = `-- name: CreateTagWithID :one
+INSERT INTO tags (id, user_id, name, color)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO NOTHING
+RETURNING id, user_id, name, color, created_at
+`
+
+type CreateTagWithIDParams struct {
+	ID     uuid.UUID   `db:"id" json:"id"`
+	UserID uuid.UUID   `db:"user_id" json:"user_id"`
+	Name   string      `db:"name" json:"name"`
+	Color  pgtype.Text `db:"color" json:"color"`
+}
+
+// A create with the web's id (ADR-0004). An id already taken inserts
+// nothing and returns no row; the caller reads it back scoped to the owner
+// to tell a resend from another owner's id.
+func (q *Queries) CreateTagWithID(ctx context.Context, arg CreateTagWithIDParams) (Tag, error) {
+	row := q.db.QueryRow(ctx, createTagWithID,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.Color,
+	)
+	var i Tag
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Color,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteTag = `-- name: DeleteTag :exec
 DELETE FROM tags
 WHERE id = $1 AND user_id = $2

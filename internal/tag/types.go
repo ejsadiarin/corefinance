@@ -3,6 +3,9 @@ package tag
 import "github.com/google/uuid"
 
 type CreateRequest struct {
+	// ID is the web's pick for the new tag (ADR-0004); absent, the service
+	// picks one.
+	ID    *string `json:"id,omitempty"`
 	Name  string  `json:"name"`
 	Color *string `json:"color,omitempty"`
 }

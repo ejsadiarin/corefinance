@@ -2,9 +2,12 @@ package tag
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
 	"github.com/ejsadiarin/corefinance/internal/helper"
 )
@@ -17,13 +20,43 @@ func NewService(queries db.Querier) *Service {
 	return &Service{queries: queries}
 }
 
-func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Tag, error) {
+// Create defines a tag. A create with the web's id is a resend when the
+// owner already holds that id (created false); an id another owner holds
+// is helper.ErrIDTaken (ADR-0004).
+func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Tag, bool, error) {
 	slog.Debug("tag.Service.Create", "user_id", userID)
-	return s.queries.CreateTag(ctx, db.CreateTagParams{
+	id, err := helper.ParseRecordID(req.ID)
+	if err != nil {
+		return db.Tag{}, false, err
+	}
+	params := db.CreateTagParams{
 		UserID: userID,
 		Name:   req.Name,
 		Color:  helper.ToPgText(req.Color),
+	}
+	if id == nil {
+		tag, err := s.queries.CreateTag(ctx, params)
+		return tag, err == nil, err
+	}
+	tag, err := s.queries.CreateTagWithID(ctx, db.CreateTagWithIDParams{
+		ID:     *id,
+		UserID: params.UserID,
+		Name:   params.Name,
+		Color:  params.Color,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The id is taken: by a racing resend of the owner's, or by another
+		// owner's tag.
+		held, err := s.queries.GetTag(ctx, db.GetTagParams{ID: *id, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.Tag{}, false, helper.ErrIDTaken
+		}
+		return held, false, err
+	}
+	if err != nil {
+		return db.Tag{}, false, err
+	}
+	return tag, true, nil
 }
 
 func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]db.Tag, error) {

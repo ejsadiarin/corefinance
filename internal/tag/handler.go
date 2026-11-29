@@ -23,6 +23,10 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if _, err := helper.ParseRecordID(req.ID); err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := helper.ValidateRequired(req.Name, "name"); err != nil {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 		return
@@ -32,14 +36,18 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Debug("tag.Create: request received", "user_id", userID)
-	tag, err := h.service.Create(r.Context(), userID, req)
+	tag, created, err := h.service.Create(r.Context(), userID, req)
 	if err != nil {
 		slog.Error("tag.Create: failed", "error", err, "user_id", userID)
-		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		helper.RespondServiceError(w, err)
 		return
 	}
 	slog.Info("tag.Create: tag created", "id", tag.ID, "user_id", userID)
-	helper.RespondJSON(w, http.StatusCreated, tag)
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	helper.RespondJSON(w, status, tag)
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {

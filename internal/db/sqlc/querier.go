@@ -39,6 +39,10 @@ type Querier interface {
 	// kind, so an expense rule's id never matches here.
 	CreateRecurringIncomeRule(ctx context.Context, arg CreateRecurringIncomeRuleParams) (Rule, error)
 	CreateTag(ctx context.Context, arg CreateTagParams) (Tag, error)
+	// A create with the web's id (ADR-0004). An id already taken inserts
+	// nothing and returns no row; the caller reads it back scoped to the owner
+	// to tell a resend from another owner's id.
+	CreateTagWithID(ctx context.Context, arg CreateTagWithIDParams) (Tag, error)
 	DeleteExpense(ctx context.Context, arg DeleteExpenseParams) error
 	DeleteIncome(ctx context.Context, arg DeleteIncomeParams) error
 	DeleteRecurringExpenseRule(ctx context.Context, arg DeleteRecurringExpenseRuleParams) error
