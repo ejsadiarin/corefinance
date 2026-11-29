@@ -71,7 +71,7 @@ func TestTagLinksListEveryTaggedRecord_Integration(t *testing.T) {
 	tags := tag.NewService(q)
 	user := uuid.New()
 
-	her, err := tags.Create(ctx, user, tag.CreateRequest{Name: "her"})
+	her, _, err := tags.Create(ctx, user, tag.CreateRequest{Name: "her"})
 	require.NoError(t, err)
 	var expenseID, incomeID uuid.UUID
 	require.NoError(t, pool.QueryRow(ctx,
