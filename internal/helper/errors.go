@@ -55,6 +55,8 @@ func RespondServiceError(w http.ResponseWriter, err error) {
 		RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, rates.ErrRateUnavailable):
 		RespondErrorJSON(w, http.StatusBadGateway, err.Error())
+	case errors.Is(err, ErrBadRecordID):
+		RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrNotFound):
 		RespondErrorJSON(w, http.StatusNotFound, ErrNotFound.Error())
 	case errors.Is(err, ErrIDTaken):

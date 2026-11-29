@@ -42,7 +42,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		helper.RespondServiceError(w, err)
 		return
 	}
-	slog.Info("tag.Create: tag created", "id", tag.ID, "user_id", userID)
+	if created {
+		slog.Info("tag.Create: tag created", "id", tag.ID, "user_id", userID)
+	} else {
+		slog.Info("tag.Create: resend of a saved tag", "id", tag.ID, "user_id", userID)
+	}
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated

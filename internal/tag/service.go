@@ -20,7 +20,7 @@ func NewService(queries db.Querier) *Service {
 	return &Service{queries: queries}
 }
 
-// Create defines a tag. A create with the web's id is a resend when the
+// Create saves a new tag. A create with the web's id is a resend when the
 // owner already holds that id (created false); an id another owner holds
 // is helper.ErrIDTaken (ADR-0004).
 func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateRequest) (db.Tag, bool, error) {
