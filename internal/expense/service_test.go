@@ -464,6 +464,9 @@ func TestDelete_Success(t *testing.T) {
 	var capturedArg db.DeleteExpenseParams
 
 	mock := &mock.MockQuerier{
+		GetOwnExpenseForUpdateFn: func(context.Context, db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
+			return db.Expense{ID: expenseID, UserID: userID}, nil
+		},
 		DeleteExpenseFn: func(ctx context.Context, arg db.DeleteExpenseParams) error {
 			capturedArg = arg
 			return nil
@@ -480,6 +483,9 @@ func TestDelete_Success(t *testing.T) {
 
 func TestDelete_Error(t *testing.T) {
 	mock := &mock.MockQuerier{
+		GetOwnExpenseForUpdateFn: func(context.Context, db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
+			return db.Expense{ID: uuid.New()}, nil
+		},
 		DeleteExpenseFn: func(ctx context.Context, arg db.DeleteExpenseParams) error {
 			return errors.New("delete failed")
 		},
@@ -497,6 +503,9 @@ func TestSkip_Success(t *testing.T) {
 	var capturedArg db.SkipExpenseParams
 
 	mock := &mock.MockQuerier{
+		GetOwnExpenseForUpdateFn: func(context.Context, db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
+			return db.Expense{ID: expenseID, UserID: userID}, nil
+		},
 		SkipExpenseFn: func(ctx context.Context, arg db.SkipExpenseParams) error {
 			capturedArg = arg
 			return nil
@@ -513,6 +522,9 @@ func TestSkip_Success(t *testing.T) {
 
 func TestSkip_Error(t *testing.T) {
 	mock := &mock.MockQuerier{
+		GetOwnExpenseForUpdateFn: func(context.Context, db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
+			return db.Expense{ID: uuid.New()}, nil
+		},
 		SkipExpenseFn: func(ctx context.Context, arg db.SkipExpenseParams) error {
 			return errors.New("skip failed")
 		},

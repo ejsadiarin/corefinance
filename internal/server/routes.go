@@ -87,6 +87,7 @@ func (s *Server) RegisterRoutes() http.Handler {
 			r.Post("/{id}/tags", s.TagHandler.AddTagToExpense)
 			r.Get("/{id}/tags", s.TagHandler.GetTagsByExpenseID)
 			r.Delete("/{id}/tags/{tag_id}", s.TagHandler.RemoveTagFromExpense)
+			r.Put("/{id}/shares/{share_id}/paid", s.ExpenseHandler.SetSharePaid)
 		})
 
 		// incomes

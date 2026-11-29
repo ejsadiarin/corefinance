@@ -1,6 +1,7 @@
 -- name: GetSummary :one
 SELECT
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = @user_id
        AND e.status != 'skipped'
        AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
@@ -26,6 +27,7 @@ SELECT
      WHERE i.user_id = @user_id
        AND i.status != 'skipped'
        AND i.category_id IS NOT DISTINCT FROM @reimbursement_id::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND (@start_date::date IS NULL OR i.date >= @start_date)
        AND (@end_date::date IS NULL OR i.date <= @end_date)) AS total_reimbursements;
 
@@ -38,10 +40,11 @@ SELECT
 FROM (
     SELECT
         TO_CHAR(e.expense_date, 'YYYY-MM') AS month,
-        COALESCE(SUM(e.amount_php), 0)::numeric AS total_expenses,
+        COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total_expenses,
         0::numeric AS total_incomes,
         0::numeric AS total_reimbursements
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = @user_id
       AND e.status != 'skipped'
       AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
@@ -52,7 +55,10 @@ FROM (
         TO_CHAR(i.date, 'YYYY-MM') AS month,
         0::numeric AS total_expenses,
         COALESCE(SUM(i.amount_php) FILTER (WHERE i.category_id IS DISTINCT FROM @reimbursement_id::uuid), 0)::numeric AS total_incomes,
-        COALESCE(SUM(i.amount_php) FILTER (WHERE i.category_id IS NOT DISTINCT FROM @reimbursement_id::uuid), 0)::numeric AS total_reimbursements
+        COALESCE(SUM(i.amount_php) FILTER (
+            WHERE i.category_id IS NOT DISTINCT FROM @reimbursement_id::uuid
+              AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
+        ), 0)::numeric AS total_reimbursements
     FROM incomes i
     WHERE i.user_id = @user_id
       AND i.status != 'skipped'
@@ -69,13 +75,14 @@ SELECT
     ec.name AS category_name,
     ec.color AS category_color,
     COUNT(e.id) AS expense_count,
-    COALESCE(SUM(e.amount_php), 0)::numeric AS total_amount
+    COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total_amount
 FROM expense_categories ec
 LEFT JOIN expenses e ON ec.id = e.category_id
     AND e.user_id = @user_id
     AND e.status != 'skipped'
     AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
     AND (@end_date::date IS NULL OR e.expense_date <= @end_date)
+LEFT JOIN expense_owner_costs oc ON oc.expense_id = e.id
 WHERE ec.user_id IS NULL AND ec.is_active = true
 GROUP BY ec.id, ec.name, ec.color
 ORDER BY total_amount DESC;
@@ -83,7 +90,8 @@ ORDER BY total_amount DESC;
 -- name: GetSavingsRate :one
 WITH totals AS (
     SELECT
-        (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+        (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+         JOIN expense_owner_costs oc ON oc.expense_id = e.id
          WHERE e.user_id = @user_id
            AND e.status != 'skipped'
            AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
@@ -98,6 +106,7 @@ WITH totals AS (
          WHERE i.user_id = @user_id
            AND i.status != 'skipped'
            AND i.category_id IS NOT DISTINCT FROM @reimbursement_id::uuid
+           AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
            AND (@start_date::date IS NULL OR i.date >= @start_date)
            AND (@end_date::date IS NULL OR i.date <= @end_date)) AS total_reimbursements
 )
@@ -114,7 +123,8 @@ FROM totals;
 -- name: GetFiftyThirtyTwenty :one
 WITH totals AS (
     SELECT
-        (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+        (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+         JOIN expense_owner_costs oc ON oc.expense_id = e.id
          WHERE e.user_id = @user_id
            AND e.status != 'skipped'
            AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
@@ -129,15 +139,17 @@ WITH totals AS (
          WHERE i.user_id = @user_id
            AND i.status != 'skipped'
            AND i.category_id IS NOT DISTINCT FROM @reimbursement_id::uuid
+           AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
            AND (@start_date::date IS NULL OR i.date >= @start_date)
            AND (@end_date::date IS NULL OR i.date <= @end_date)) AS total_reimbursements
 ),
 category_totals AS (
     SELECT
-        COALESCE(SUM(CASE WHEN e.priority = 'need' AND e.status != 'skipped' THEN e.amount_php ELSE 0 END), 0)::numeric AS needs,
-        COALESCE(SUM(CASE WHEN e.priority = 'want' AND e.status != 'skipped' THEN e.amount_php ELSE 0 END), 0)::numeric AS wants,
-        COALESCE(SUM(CASE WHEN e.priority = 'savings' AND e.status != 'skipped' THEN e.amount_php ELSE 0 END), 0)::numeric AS savings
+        COALESCE(SUM(CASE WHEN e.priority = 'need' AND e.status != 'skipped' THEN oc.owner_amount_php ELSE 0 END), 0)::numeric AS needs,
+        COALESCE(SUM(CASE WHEN e.priority = 'want' AND e.status != 'skipped' THEN oc.owner_amount_php ELSE 0 END), 0)::numeric AS wants,
+        COALESCE(SUM(CASE WHEN e.priority = 'savings' AND e.status != 'skipped' THEN oc.owner_amount_php ELSE 0 END), 0)::numeric AS savings
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = @user_id
       AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
       AND (@end_date::date IS NULL OR e.expense_date <= @end_date)
@@ -171,8 +183,9 @@ SELECT
 FROM (
     SELECT
         DATE_TRUNC('month', e.expense_date) AS month,
-        SUM(e.amount_php)::numeric AS monthly_total
+        SUM(oc.owner_amount_php)::numeric AS monthly_total
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = @user_id
       AND e.expense_date >= @start_date
       AND e.expense_date <= @end_date
@@ -201,7 +214,8 @@ SELECT
        AND e.status != 'skipped'
        AND e.expense_date > @today::date) AS committed,
     (
-        (SELECT COALESCE(SUM(e.amount_php), 0) FROM expenses e
+        (SELECT COALESCE(SUM(oc.owner_amount_php), 0) FROM expenses e
+         JOIN expense_owner_costs oc ON oc.expense_id = e.id
          WHERE e.user_id = @user_id
            AND e.status != 'skipped'
            AND e.expense_date BETWEEN @window_start::date AND @today::date)
@@ -209,6 +223,7 @@ SELECT
            WHERE i.user_id = @user_id
              AND i.status != 'skipped'
              AND i.category_id = @reimbursement_id::uuid
+             AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
              AND i.date BETWEEN @window_start::date AND @today::date)
     )::numeric AS net_spend;
 
@@ -223,7 +238,8 @@ SELECT
        AND i.status = 'posted'
        AND i.category_id IS DISTINCT FROM @reimbursement_id::uuid
        AND i.date BETWEEN @period_start::date AND @period_end::date) AS posted_income,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = @user_id
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN @period_start::date AND LEAST(@period_end::date, @today::date)) AS spent_expenses,
@@ -231,12 +247,15 @@ SELECT
      WHERE i.user_id = @user_id
        AND i.status != 'skipped'
        AND i.category_id = @reimbursement_id::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND i.date BETWEEN @period_start::date AND LEAST(@period_end::date, @today::date)) AS spent_reimbursements,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = @user_id
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN GREATEST(@period_start::date, @tomorrow::date) AND @period_end::date) AS future_expenses,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = @user_id
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN @previous_start::date AND @previous_to_point_end::date) AS previous_spent_expenses,
@@ -244,8 +263,10 @@ SELECT
      WHERE i.user_id = @user_id
        AND i.status != 'skipped'
        AND i.category_id = @reimbursement_id::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND i.date BETWEEN @previous_start::date AND @previous_to_point_end::date) AS previous_spent_reimbursements,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = @user_id
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN @previous_start::date AND @previous_end::date) AS previous_total_expenses,
@@ -253,6 +274,7 @@ SELECT
      WHERE i.user_id = @user_id
        AND i.status != 'skipped'
        AND i.category_id = @reimbursement_id::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND i.date BETWEEN @previous_start::date AND @previous_end::date) AS previous_total_reimbursements;
 
 -- name: ListCashFlowBuckets :many
@@ -266,17 +288,20 @@ SELECT
     COALESCE(SUM(incomes), 0)::numeric AS incomes
 FROM (
     SELECT date_trunc(@bucket::text, e.expense_date::timestamp)::date AS bucket_start,
-           e.amount_php AS expenses,
+           oc.owner_amount_php AS expenses,
            0::numeric AS reimbursements,
            0::numeric AS incomes
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = @user_id
       AND e.status != 'skipped'
       AND e.expense_date BETWEEN @start_date::date AND @today::date
     UNION ALL
     SELECT date_trunc(@bucket::text, i.date::timestamp)::date AS bucket_start,
            0::numeric AS expenses,
-           CASE WHEN i.category_id = @reimbursement_id::uuid THEN i.amount_php ELSE 0 END AS reimbursements,
+           CASE WHEN i.category_id = @reimbursement_id::uuid
+                     AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
+                THEN i.amount_php ELSE 0 END AS reimbursements,
            CASE WHEN i.category_id IS DISTINCT FROM @reimbursement_id::uuid THEN i.amount_php ELSE 0 END AS incomes
     FROM incomes i
     WHERE i.user_id = @user_id
@@ -309,8 +334,9 @@ SELECT
 FROM (
     SELECT
         TO_CHAR(e.expense_date, 'YYYY-MM') AS month,
-        COALESCE(SUM(e.amount_php), 0)::numeric AS total
+        COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = @user_id
       AND e.expense_date >= @start_date
       AND e.expense_date <= @end_date

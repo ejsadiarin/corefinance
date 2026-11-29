@@ -15,6 +15,7 @@ var _ db.Querier = (*MockQuerier)(nil)
 
 type MockQuerier struct {
 	ImportExpenseFn                       func(ctx context.Context, arg db.ImportExpenseParams) (int64, error)
+	ImportExpenseShareFn                  func(ctx context.Context, arg db.ImportExpenseShareParams) (int64, error)
 	ImportIncomeFn                        func(ctx context.Context, arg db.ImportIncomeParams) (int64, error)
 	ImportRuleFn                          func(ctx context.Context, arg db.ImportRuleParams) (int64, error)
 	ImportTagFn                           func(ctx context.Context, arg db.ImportTagParams) (int64, error)
@@ -26,6 +27,7 @@ type MockQuerier struct {
 	CheckSkippedExpenseFn                 func(ctx context.Context, arg db.CheckSkippedExpenseParams) (bool, error)
 	CheckSkippedIncomeFn                  func(ctx context.Context, arg db.CheckSkippedIncomeParams) (bool, error)
 	CreateExpenseFn                       func(ctx context.Context, arg db.CreateExpenseParams) (db.Expense, error)
+	CreateExpenseShareFn                  func(ctx context.Context, arg db.CreateExpenseShareParams) (db.ExpenseShare, error)
 	CreateExpenseInstanceFn               func(ctx context.Context, arg db.CreateExpenseInstanceParams) (int64, error)
 	CreateIncomeFn                        func(ctx context.Context, arg db.CreateIncomeParams) (db.Income, error)
 	CreateIncomeInstanceFn                func(ctx context.Context, arg db.CreateIncomeInstanceParams) (int64, error)
@@ -34,6 +36,7 @@ type MockQuerier struct {
 	CreateTagFn                           func(ctx context.Context, arg db.CreateTagParams) (db.Tag, error)
 	CreateTagWithIDFn                     func(ctx context.Context, arg db.CreateTagWithIDParams) (db.Tag, error)
 	DeleteExpenseFn                       func(ctx context.Context, arg db.DeleteExpenseParams) error
+	DeleteExpenseShareFn                  func(ctx context.Context, arg db.DeleteExpenseShareParams) error
 	DeleteIncomeFn                        func(ctx context.Context, arg db.DeleteIncomeParams) error
 	DeleteRecurringExpenseRuleFn          func(ctx context.Context, arg db.DeleteRecurringExpenseRuleParams) error
 	DeleteRecurringIncomeRuleFn           func(ctx context.Context, arg db.DeleteRecurringIncomeRuleParams) error
@@ -41,12 +44,14 @@ type MockQuerier struct {
 	GetCategoryBreakdownFn                func(ctx context.Context, arg db.GetCategoryBreakdownParams) ([]db.GetCategoryBreakdownRow, error)
 	GetMoneyOnHandFn                      func(ctx context.Context, arg db.GetMoneyOnHandParams) (db.GetMoneyOnHandRow, error)
 	GetExpenseFn                          func(ctx context.Context, arg db.GetExpenseParams) (db.GetExpenseRow, error)
+	GetExpenseShareFn                     func(ctx context.Context, arg db.GetExpenseShareParams) (db.ExpenseShare, error)
 	GetExpenseStatsByCategoryFn           func(ctx context.Context, arg db.GetExpenseStatsByCategoryParams) ([]db.GetExpenseStatsByCategoryRow, error)
 	GetFiftyThirtyTwentyFn                func(ctx context.Context, arg db.GetFiftyThirtyTwentyParams) (db.GetFiftyThirtyTwentyRow, error)
 	GetIncomeFn                           func(ctx context.Context, arg db.GetIncomeParams) (db.GetIncomeRow, error)
 	CreateExpenseWithIDFn                 func(ctx context.Context, arg db.CreateExpenseWithIDParams) (db.Expense, error)
 	CreateIncomeWithIDFn                  func(ctx context.Context, arg db.CreateIncomeWithIDParams) (db.Income, error)
 	GetOwnExpenseFn                       func(ctx context.Context, arg db.GetOwnExpenseParams) (db.Expense, error)
+	GetOwnExpenseForUpdateFn              func(ctx context.Context, arg db.GetOwnExpenseForUpdateParams) (db.Expense, error)
 	GetOwnIncomeFn                        func(ctx context.Context, arg db.GetOwnIncomeParams) (db.Income, error)
 	ListRuleEntriesFn                     func(ctx context.Context, arg db.ListRuleEntriesParams) ([]db.ListRuleEntriesRow, error)
 	ListCashFlowBucketsFn                 func(ctx context.Context, arg db.ListCashFlowBucketsParams) ([]db.ListCashFlowBucketsRow, error)
@@ -82,15 +87,19 @@ type MockQuerier struct {
 	GetTrendsFn                           func(ctx context.Context, arg db.GetTrendsParams) ([]db.GetTrendsRow, error)
 	GetUpcomingRecurringExpensesFn        func(ctx context.Context, userID uuid.UUID) ([]db.GetUpcomingRecurringExpensesRow, error)
 	ListAllExpenseTagsByUserFn            func(ctx context.Context, userID uuid.UUID) ([]db.ExpenseTag, error)
+	ListAllExpenseSharesByUserFn          func(ctx context.Context, userID uuid.UUID) ([]db.ExpenseShare, error)
 	ListAllExpensesByUserFn               func(ctx context.Context, userID uuid.UUID) ([]db.Expense, error)
 	ListAllIncomeTagsByUserFn             func(ctx context.Context, userID uuid.UUID) ([]db.IncomeTag, error)
 	ListAllIncomesByUserFn                func(ctx context.Context, userID uuid.UUID) ([]db.Income, error)
 	ListExpenseCategoriesFn               func(ctx context.Context) ([]db.ExpenseCategory, error)
+	ListExpenseSharesFn                   func(ctx context.Context, arg db.ListExpenseSharesParams) ([]db.ExpenseShare, error)
+	ListExpenseSharesForExpenseFn         func(ctx context.Context, arg db.ListExpenseSharesForExpenseParams) ([]db.ExpenseShare, error)
 	ListExpensesFn                        func(ctx context.Context, arg db.ListExpensesParams) ([]db.ListExpensesRow, error)
 	ListIncomeCategoriesFn                func(ctx context.Context) ([]db.IncomeCategory, error)
 	ListIncomesFn                         func(ctx context.Context, arg db.ListIncomesParams) ([]db.ListIncomesRow, error)
 	ListExpensesByIDsFn                   func(ctx context.Context, arg db.ListExpensesByIDsParams) ([]db.ListExpensesByIDsRow, error)
 	ListIncomesByIDsFn                    func(ctx context.Context, arg db.ListIncomesByIDsParams) ([]db.ListIncomesByIDsRow, error)
+	ListPaidExpenseSharesFn               func(ctx context.Context, arg db.ListPaidExpenseSharesParams) ([]db.ListPaidExpenseSharesRow, error)
 	ListRecurringExpenseRulesFn           func(ctx context.Context, userID uuid.UUID) ([]db.ListRecurringExpenseRulesRow, error)
 	ListRecurringIncomeRulesFn            func(ctx context.Context, userID uuid.UUID) ([]db.Rule, error)
 	ListRecurringExpenseRulesWithPausedFn func(ctx context.Context, userID uuid.UUID) ([]db.ListRecurringExpenseRulesWithPausedRow, error)
@@ -99,9 +108,11 @@ type MockQuerier struct {
 	RemoveTagFromExpenseFn                func(ctx context.Context, arg db.RemoveTagFromExpenseParams) error
 	RemoveTagFromIncomeFn                 func(ctx context.Context, arg db.RemoveTagFromIncomeParams) error
 	SearchExpensesFn                      func(ctx context.Context, arg db.SearchExpensesParams) ([]db.SearchExpensesRow, error)
+	SetExpenseShareIncomeFn               func(ctx context.Context, arg db.SetExpenseShareIncomeParams) (db.ExpenseShare, error)
 	SkipExpenseFn                         func(ctx context.Context, arg db.SkipExpenseParams) error
 	SkipIncomeFn                          func(ctx context.Context, arg db.SkipIncomeParams) error
 	UpdateExpenseFn                       func(ctx context.Context, arg db.UpdateExpenseParams) (db.Expense, error)
+	UpdateExpenseShareFn                  func(ctx context.Context, arg db.UpdateExpenseShareParams) (db.ExpenseShare, error)
 	UpdateIncomeFn                        func(ctx context.Context, arg db.UpdateIncomeParams) (db.Income, error)
 	UpdateRecurringExpenseRuleFn          func(ctx context.Context, arg db.UpdateRecurringExpenseRuleParams) (db.Rule, error)
 	UpdateRecurringIncomeRuleFn           func(ctx context.Context, arg db.UpdateRecurringIncomeRuleParams) (db.Rule, error)
@@ -560,4 +571,81 @@ func (m *MockQuerier) ListOwnBudgetIDs(ctx context.Context, arg db.ListOwnBudget
 
 func (m *MockQuerier) ListForeignBudgetIDs(ctx context.Context, arg db.ListForeignBudgetIDsParams) ([]db.ListForeignBudgetIDsRow, error) {
 	return m.ListForeignBudgetIDsFn(ctx, arg)
+}
+
+func (m *MockQuerier) GetOwnExpenseForUpdate(ctx context.Context, arg db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
+	if m.GetOwnExpenseForUpdateFn == nil {
+		return db.Expense{}, pgx.ErrNoRows
+	}
+	return m.GetOwnExpenseForUpdateFn(ctx, arg)
+}
+
+func (m *MockQuerier) CreateExpenseShare(ctx context.Context, arg db.CreateExpenseShareParams) (db.ExpenseShare, error) {
+	if m.CreateExpenseShareFn == nil {
+		return db.ExpenseShare{}, nil
+	}
+	return m.CreateExpenseShareFn(ctx, arg)
+}
+
+func (m *MockQuerier) UpdateExpenseShare(ctx context.Context, arg db.UpdateExpenseShareParams) (db.ExpenseShare, error) {
+	if m.UpdateExpenseShareFn == nil {
+		return db.ExpenseShare{}, nil
+	}
+	return m.UpdateExpenseShareFn(ctx, arg)
+}
+
+func (m *MockQuerier) DeleteExpenseShare(ctx context.Context, arg db.DeleteExpenseShareParams) error {
+	if m.DeleteExpenseShareFn == nil {
+		return nil
+	}
+	return m.DeleteExpenseShareFn(ctx, arg)
+}
+
+func (m *MockQuerier) GetExpenseShare(ctx context.Context, arg db.GetExpenseShareParams) (db.ExpenseShare, error) {
+	if m.GetExpenseShareFn == nil {
+		return db.ExpenseShare{}, pgx.ErrNoRows
+	}
+	return m.GetExpenseShareFn(ctx, arg)
+}
+
+func (m *MockQuerier) SetExpenseShareIncome(ctx context.Context, arg db.SetExpenseShareIncomeParams) (db.ExpenseShare, error) {
+	if m.SetExpenseShareIncomeFn == nil {
+		return db.ExpenseShare{}, nil
+	}
+	return m.SetExpenseShareIncomeFn(ctx, arg)
+}
+
+func (m *MockQuerier) ListPaidExpenseShares(ctx context.Context, arg db.ListPaidExpenseSharesParams) ([]db.ListPaidExpenseSharesRow, error) {
+	if m.ListPaidExpenseSharesFn == nil {
+		return []db.ListPaidExpenseSharesRow{}, nil
+	}
+	return m.ListPaidExpenseSharesFn(ctx, arg)
+}
+
+func (m *MockQuerier) ListExpenseShares(ctx context.Context, arg db.ListExpenseSharesParams) ([]db.ExpenseShare, error) {
+	if m.ListExpenseSharesFn == nil {
+		return []db.ExpenseShare{}, nil
+	}
+	return m.ListExpenseSharesFn(ctx, arg)
+}
+
+func (m *MockQuerier) ListExpenseSharesForExpense(ctx context.Context, arg db.ListExpenseSharesForExpenseParams) ([]db.ExpenseShare, error) {
+	if m.ListExpenseSharesForExpenseFn == nil {
+		return []db.ExpenseShare{}, nil
+	}
+	return m.ListExpenseSharesForExpenseFn(ctx, arg)
+}
+
+func (m *MockQuerier) ListAllExpenseSharesByUser(ctx context.Context, userID uuid.UUID) ([]db.ExpenseShare, error) {
+	if m.ListAllExpenseSharesByUserFn == nil {
+		return []db.ExpenseShare{}, nil
+	}
+	return m.ListAllExpenseSharesByUserFn(ctx, userID)
+}
+
+func (m *MockQuerier) ImportExpenseShare(ctx context.Context, arg db.ImportExpenseShareParams) (int64, error) {
+	if m.ImportExpenseShareFn == nil {
+		return 0, nil
+	}
+	return m.ImportExpenseShareFn(ctx, arg)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,9 +20,16 @@ import (
 	"github.com/ejsadiarin/corefinance/internal/rates"
 )
 
+// txBeginner starts the transaction a write that touches an expense and its
+// shares needs. *pgxpool.Pool has it; tests can leave it nil.
+type txBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 type Service struct {
 	queries db.Querier
 	rates   rates.Provider
+	begin   txBeginner
 }
 
 func NewService(queries db.Querier) *Service {
@@ -31,6 +39,29 @@ func NewService(queries db.Querier) *Service {
 // NewServiceWithRates converts every record through provider (ADR-0003).
 func NewServiceWithRates(queries db.Querier, provider rates.Provider) *Service {
 	return &Service{queries: queries, rates: provider}
+}
+
+// NewServiceWithTransactions is NewServiceWithRates with a transaction for
+// writes that must save the expense and its shares together.
+func NewServiceWithTransactions(queries db.Querier, begin txBeginner, provider rates.Provider) *Service {
+	return &Service{queries: queries, rates: provider, begin: begin}
+}
+
+// inTx runs fn on a transaction when one is configured, else on the queries
+// as they are.
+func (s *Service) inTx(ctx context.Context, fn func(db.Querier) error) error {
+	if s.begin == nil {
+		return fn(s.queries)
+	}
+	tx, err := s.begin.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := fn(db.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Service) conversion(ctx context.Context, currency, date string, amount decimal.Decimal) (rates.Conversion, error) {
@@ -61,6 +92,10 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		}
 	}
 	amount := decimal.NewFromFloat(req.Amount)
+	shares, err := normalizeShares(req.Shares, amount, req.Currency)
+	if err != nil {
+		return db.Expense{}, false, err
+	}
 	conv, err := s.conversion(ctx, req.Currency, req.ExpenseDate, amount)
 	if err != nil {
 		return db.Expense{}, false, err
@@ -88,27 +123,43 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		// Every field is set by the create, at its edit time (ADR-0004).
 		FieldEditedAt: fieldedits.Times{}.With(fields, editedAt),
 	}
-	if id == nil {
-		created, err := s.queries.CreateExpense(ctx, params)
-		return created, err == nil, err
-	}
-	created, err := s.queries.CreateExpenseWithID(ctx, withID(*id, params))
-	if errors.Is(err, pgx.ErrNoRows) {
-		// The id is taken: by a racing resend of the owner's, or by another
-		// owner's record.
-		held, found, err := s.own(ctx, *id, userID)
+	var created db.Expense
+	createdNew := false
+	err = s.inTx(ctx, func(q db.Querier) error {
+		var err error
+		createdNew = true
+		if id == nil {
+			created, err = q.CreateExpense(ctx, params)
+		} else {
+			created, err = q.CreateExpenseWithID(ctx, withID(*id, params))
+			if errors.Is(err, pgx.ErrNoRows) {
+				// The id is taken: by a racing resend of the owner's, or by
+				// another owner's record.
+				held, found, ownErr := s.ownIn(ctx, q, *id, userID)
+				if ownErr != nil {
+					return ownErr
+				}
+				if !found {
+					return helper.ErrIDTaken
+				}
+				// A resend answers the record as first saved; its shares
+				// were written then.
+				created, createdNew = held, false
+				return nil
+			}
+		}
 		if err != nil {
-			return db.Expense{}, false, err
+			return err
 		}
-		if !found {
-			return db.Expense{}, false, helper.ErrIDTaken
+		if len(shares) > 0 {
+			return s.insertShares(ctx, q, created.ID, shares)
 		}
-		return held, false, nil
-	}
+		return nil
+	})
 	if err != nil {
 		return db.Expense{}, false, err
 	}
-	return created, true, nil
+	return created, createdNew, nil
 }
 
 func withID(id uuid.UUID, p db.CreateExpenseParams) db.CreateExpenseWithIDParams {
@@ -135,7 +186,11 @@ func withID(id uuid.UUID, p db.CreateExpenseParams) db.CreateExpenseWithIDParams
 
 // own is the owner's expense with id, if they hold one.
 func (s *Service) own(ctx context.Context, id, userID uuid.UUID) (db.Expense, bool, error) {
-	held, err := s.queries.GetOwnExpense(ctx, db.GetOwnExpenseParams{ID: id, UserID: userID})
+	return s.ownIn(ctx, s.queries, id, userID)
+}
+
+func (s *Service) ownIn(ctx context.Context, q db.Querier, id, userID uuid.UUID) (db.Expense, bool, error) {
+	held, err := q.GetOwnExpense(ctx, db.GetOwnExpenseParams{ID: id, UserID: userID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.Expense{}, false, nil
 	}
@@ -143,6 +198,67 @@ func (s *Service) own(ctx context.Context, id, userID uuid.UUID) (db.Expense, bo
 		return db.Expense{}, false, err
 	}
 	return held, true, nil
+}
+
+// shareInput is a validated share, in the expense's currency.
+type shareInput struct {
+	id     uuid.UUID
+	name   string
+	amount decimal.Decimal
+}
+
+// normalizeShares checks the shares a write carries: each has a name and a
+// positive amount, ids are usable and unique, and together they add up to no
+// more than the expense.
+func normalizeShares(req []ShareRequest, limit decimal.Decimal, currency string) ([]shareInput, error) {
+	out := make([]shareInput, 0, len(req))
+	seen := map[uuid.UUID]bool{}
+	total := decimal.Zero
+	for _, r := range req {
+		name := strings.TrimSpace(r.Name)
+		if name == "" {
+			return nil, helper.BadRequest("each share needs a name")
+		}
+		amount := decimal.NewFromFloat(r.Amount)
+		if !amount.IsPositive() {
+			return nil, helper.BadRequest("share %q needs an amount greater than 0", name)
+		}
+		total = total.Add(amount)
+		id := uuid.Nil
+		if r.ID != nil {
+			parsed, err := uuid.Parse(*r.ID)
+			if err != nil || parsed == uuid.Nil {
+				return nil, helper.BadRequest("share %q has an invalid id", name)
+			}
+			if seen[parsed] {
+				return nil, helper.BadRequest("share id appears more than once")
+			}
+			seen[parsed] = true
+			id = parsed
+		}
+		out = append(out, shareInput{id: id, name: name, amount: amount})
+	}
+	if total.GreaterThan(limit) {
+		return nil, helper.BadRequest("shares add up to %s %s, more than the expense's %s %s",
+			total.String(), currency, limit.String(), currency)
+	}
+	return out, nil
+}
+
+// insertShares writes a new expense's shares.
+func (s *Service) insertShares(ctx context.Context, q db.Querier, expenseID uuid.UUID, shares []shareInput) error {
+	for _, sh := range shares {
+		id := sh.id
+		if id == uuid.Nil {
+			id = uuid.New()
+		}
+		if _, err := q.CreateExpenseShare(ctx, db.CreateExpenseShareParams{
+			ID: id, ExpenseID: expenseID, Name: sh.name, Amount: sh.amount,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) Get(ctx context.Context, id uuid.UUID, userID uuid.UUID) (db.GetExpenseRow, error) {
@@ -201,7 +317,7 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, params SearchPar
 // own edit time (ADR-0004).
 var fields = []string{
 	"category_id", "amount", "currency", "description", "notes", "expense_date",
-	"time", "priority", "status", "is_debt", "source_rule_id",
+	"time", "priority", "status", "is_debt", "source_rule_id", "shares",
 }
 
 // maxMergeAttempts bounds the retries when another write lands between
@@ -218,36 +334,58 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 	if err != nil {
 		return db.Expense{}, err
 	}
-	for range maxMergeAttempts {
-		existing, found, err := s.own(ctx, id, userID)
-		if err != nil {
-			return db.Expense{}, err
+	var updated db.Expense
+	err = s.inTx(ctx, func(q db.Querier) error {
+		for range maxMergeAttempts {
+			existing, found, err := s.ownIn(ctx, q, id, userID)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return helper.ErrNotFound
+			}
+			params, changed, plan, err := s.merge(ctx, q, userID, existing, req, at)
+			if err != nil {
+				return err
+			}
+			if !changed {
+				if plan.touched {
+					if err := s.applyShares(ctx, q, plan); err != nil {
+						return err
+					}
+				}
+				updated = existing // every field lost: nothing on the record to write
+				return nil
+			}
+			updated, err = q.UpdateExpense(ctx, params)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue // edited or deleted meanwhile: merge again from what is there now
+			}
+			if err != nil {
+				return err
+			}
+			if plan.touched {
+				if err := s.applyShares(ctx, q, plan); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
-		if !found {
-			return db.Expense{}, helper.ErrNotFound
-		}
-		params, changed, err := s.merge(ctx, userID, existing, req, at)
-		if err != nil {
-			return db.Expense{}, err
-		}
-		if !changed {
-			return existing, nil // every field lost: nothing to write
-		}
-		updated, err := s.queries.UpdateExpense(ctx, params)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue // edited or deleted meanwhile: merge again from what is there now
-		}
-		return updated, err
+		return fmt.Errorf("expense %s: edited concurrently %d times; retry", id, maxMergeAttempts)
+	})
+	if err != nil {
+		return db.Expense{}, err
 	}
-	return db.Expense{}, fmt.Errorf("expense %s: edited concurrently %d times; retry", id, maxMergeAttempts)
+	return updated, nil
 }
 
 // merge is existing with the fields of req that win at at; changed is
-// false when none does.
-func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Expense, req UpdateRequest, at time.Time) (db.UpdateExpenseParams, bool, error) {
+// false when none does. plan carries the share change the edit asks for, if
+// any, validated against the merged amount before anything is written.
+func (s *Service) merge(ctx context.Context, q db.Querier, userID uuid.UUID, existing db.Expense, req UpdateRequest, at time.Time) (db.UpdateExpenseParams, bool, sharePlan, error) {
 	times, err := fieldedits.Parse(existing.FieldEditedAt)
 	if err != nil {
-		return db.UpdateExpenseParams{}, false, err
+		return db.UpdateExpenseParams{}, false, sharePlan{}, err
 	}
 	var won []string
 	wins := func(field string) bool {
@@ -296,7 +434,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Expen
 	dateMoved := false
 	if wins("expense_date") {
 		if _, err := time.Parse("2006-01-02", req.ExpenseDate); err != nil {
-			return db.UpdateExpenseParams{}, false, fmt.Errorf("expense date: %w", err)
+			return db.UpdateExpenseParams{}, false, sharePlan{}, fmt.Errorf("expense date: %w", err)
 		}
 		p.ExpenseDate = helper.ToPgDate(req.ExpenseDate)
 		dateMoved = !p.ExpenseDate.Time.Equal(existing.ExpenseDate.Time)
@@ -315,12 +453,12 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Expen
 	}
 	date := p.ExpenseDate.Time.Format("2006-01-02")
 	if wins("time") {
-		p.OccurredAt, err = occurred.For(ctx, s.queries, userID, date, req.Time)
+		p.OccurredAt, err = occurred.For(ctx, q, userID, date, req.Time)
 	} else if dateMoved {
-		p.OccurredAt, err = occurred.Moved(ctx, s.queries, userID, existing.OccurredAt, date)
+		p.OccurredAt, err = occurred.Moved(ctx, q, userID, existing.OccurredAt, date)
 	}
 	if err != nil {
-		return db.UpdateExpenseParams{}, false, err
+		return db.UpdateExpenseParams{}, false, sharePlan{}, err
 	}
 
 	conv, err := rates.ConvertForUpdate(ctx, s.rates, rates.Existing{
@@ -330,31 +468,132 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Expen
 		RateDate: existing.RateDate.Time,
 	}, p.Currency, p.ExpenseDate.Time, p.Amount)
 	if err != nil {
-		return db.UpdateExpenseParams{}, false, err
+		return db.UpdateExpenseParams{}, false, sharePlan{}, err
 	}
 	p.Currency = conv.Currency
 	p.ExchangeRate = conv.Rate
 	p.AmountPhp = conv.AmountPHP
 	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
+
+	changed := len(won) > 0
+	sharesCarried := req.Carried == nil || req.Carried["shares"]
+	sharesWon := req.Shares != nil && sharesCarried && times.Wins("shares", at)
+	if sharesWon {
+		won = append(won, "shares")
+	}
+
+	existingShares, err := q.ListExpenseSharesForExpense(ctx, db.ListExpenseSharesForExpenseParams{
+		ExpenseID: existing.ID,
+		UserID:    userID,
+	})
+	if err != nil {
+		return db.UpdateExpenseParams{}, false, sharePlan{}, err
+	}
+	plan := sharePlan{expenseID: existing.ID, currency: conv.Currency, existing: existingShares}
+	if conv.Currency != existing.Currency {
+		for _, sh := range existingShares {
+			if sh.IncomeID.Valid {
+				return db.UpdateExpenseParams{}, false, sharePlan{}, helper.Conflict(
+					"%s is marked paid; unmark it before changing the currency", shareLabel(sh.Name, sh.Amount, existing.Currency))
+			}
+		}
+	}
+	if p.Status == "skipped" && existing.Status != "skipped" {
+		if err := paidSharesConflict(existingShares, conv.Currency); err != nil {
+			return db.UpdateExpenseParams{}, false, sharePlan{}, err
+		}
+	}
+	if sharesWon {
+		desired, err := normalizeShares(req.Shares, p.Amount, conv.Currency)
+		if err != nil {
+			return db.UpdateExpenseParams{}, false, sharePlan{}, err
+		}
+		if err := checkPaidSharesUnchanged(existingShares, desired, conv.Currency); err != nil {
+			return db.UpdateExpenseParams{}, false, sharePlan{}, err
+		}
+		plan.touched, plan.desired = true, desired
+	} else if len(existingShares) > 0 {
+		total := decimal.Zero
+		for _, sh := range existingShares {
+			total = total.Add(sh.Amount)
+		}
+		if total.GreaterThan(p.Amount) {
+			return db.UpdateExpenseParams{}, false, sharePlan{}, helper.BadRequest(
+				"the shares add up to %s %s, more than the new amount %s %s; unmark or remove shares first",
+				total.String(), conv.Currency, p.Amount.String(), conv.Currency)
+		}
+		if conv.Currency != existing.Currency {
+			return db.UpdateExpenseParams{}, false, sharePlan{}, helper.BadRequest(
+				"changing the currency of an expense with shares needs the shares to be edited in the same write")
+		}
+	}
 	p.FieldEditedAt = times.With(won, at)
-	return p, len(won) > 0, nil
+	return p, changed, plan, nil
+}
+
+func (s *Service) lockExpense(ctx context.Context, q db.Querier, id, userID uuid.UUID) (db.Expense, bool, error) {
+	held, err := q.GetOwnExpenseForUpdate(ctx, db.GetOwnExpenseForUpdateParams{ID: id, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Expense{}, false, nil
+	}
+	if err != nil {
+		return db.Expense{}, false, err
+	}
+	return held, true, nil
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
 	slog.Debug("expense.Service.Delete", "id", id, "user_id", userID)
-	return s.queries.DeleteExpense(ctx, db.DeleteExpenseParams{
-		ID:     id,
-		UserID: userID,
+	return s.inTx(ctx, func(q db.Querier) error {
+		expense, found, err := s.lockExpense(ctx, q, id, userID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return nil // gone already: a delete on another device is harmless
+		}
+		if err := s.refusePaidShares(ctx, q, expense.ID, userID); err != nil {
+			return err
+		}
+		return q.DeleteExpense(ctx, db.DeleteExpenseParams{ID: id, UserID: userID})
 	})
 }
 
 func (s *Service) Skip(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
 	slog.Debug("expense.Service.Skip", "id", id, "user_id", userID)
-	return s.queries.SkipExpense(ctx, db.SkipExpenseParams{
-		ID:       id,
-		UserID:   userID,
-		EditedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	return s.inTx(ctx, func(q db.Querier) error {
+		expense, found, err := s.lockExpense(ctx, q, id, userID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return nil // gone already: a skip on another device is harmless
+		}
+		if err := s.refusePaidShares(ctx, q, expense.ID, userID); err != nil {
+			return err
+		}
+		return q.SkipExpense(ctx, db.SkipExpenseParams{
+			ID:       id,
+			UserID:   userID,
+			EditedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		})
 	})
+}
+
+// refusePaidShares stops a delete or skip that would strand a reimbursement
+// the owner really received.
+func (s *Service) refusePaidShares(ctx context.Context, q db.Querier, expenseID, userID uuid.UUID) error {
+	paid, err := q.ListPaidExpenseShares(ctx, db.ListPaidExpenseSharesParams{
+		ExpenseID: expenseID,
+		UserID:    userID,
+	})
+	if err != nil {
+		return err
+	}
+	if len(paid) > 0 {
+		return paidSharesError(paid)
+	}
+	return nil
 }
 
 func (s *Service) CheckSkipped(ctx context.Context, userID uuid.UUID, startDate, endDate string) (bool, error) {

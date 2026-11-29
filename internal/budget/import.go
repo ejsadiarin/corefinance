@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/shopspring/decimal"
 
 	"github.com/ejsadiarin/corefinance/internal/category"
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
@@ -98,6 +100,10 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 	if err != nil {
 		return nil, err
 	}
+	shares, err := s.queries.ListAllExpenseSharesByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 
 	byExpense := map[uuid.UUID][]uuid.UUID{}
 	for _, et := range expenseTags {
@@ -106,6 +112,10 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 	byIncome := map[uuid.UUID][]uuid.UUID{}
 	for _, it := range incomeTags {
 		byIncome[it.IncomeID] = append(byIncome[it.IncomeID], it.TagID)
+	}
+	sharesByExpense := map[uuid.UUID][]db.ExpenseShare{}
+	for _, sh := range shares {
+		sharesByExpense[sh.ExpenseID] = append(sharesByExpense[sh.ExpenseID], sh)
 	}
 
 	data := BudgetData{
@@ -125,7 +135,7 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 		data.Rules = append(data.Rules, partRule(r, systemName(r.CategoryID, list)))
 	}
 	for _, e := range expenses {
-		data.Expenses = append(data.Expenses, partExpense(e, systemName(e.CategoryID, category.Expenses), byExpense[e.ID]))
+		data.Expenses = append(data.Expenses, partExpense(e, systemName(e.CategoryID, category.Expenses), byExpense[e.ID], partShares(sharesByExpense[e.ID])))
 	}
 	for _, i := range incomes {
 		data.Incomes = append(data.Incomes, partIncome(i, systemName(i.CategoryID, category.Incomes), byIncome[i.ID]))
@@ -152,7 +162,7 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 func (s *Service) Import(ctx context.Context, userID uuid.UUID, data *BudgetData, version int, dryRun bool) (*ImportResult, error) {
 	res := &ImportResult{
 		Part: PartName, Format: PartFormat, Version: version, DryRun: dryRun, Status: StatusImported,
-		Counts: map[string]*ImportCount{"tags": {}, "rules": {}, "expenses": {}, "incomes": {}},
+		Counts: map[string]*ImportCount{"tags": {}, "rules": {}, "expenses": {}, "shares": {}, "incomes": {}},
 		Errors: []ImportError{},
 	}
 
@@ -197,6 +207,13 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 	if err := checkForeignIDs(ctx, q, userID, data); err != nil {
 		return err
 	}
+
+	type pendingShareLink struct {
+		shareID   uuid.UUID
+		expenseID uuid.UUID
+		incomeID  uuid.UUID
+	}
+	var pendingLinks []pendingShareLink
 
 	tagIDs, err := importTags(ctx, q, userID, data.Tags, counts["tags"])
 	if err != nil {
@@ -287,6 +304,25 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 				return err
 			}
 		}
+		shareTotal := decimal.Zero
+		for _, sh := range e.Shares {
+			shareTotal = shareTotal.Add(sh.Amount)
+		}
+		if shareTotal.GreaterThan(e.Amount) {
+			return fail("expense", e.ID, "shares add up to more than the expense")
+		}
+		for _, sh := range e.Shares {
+			n, err := importShare(ctx, q, e.ID, sh, counts["shares"])
+			if err != nil {
+				return err
+			}
+			// Only a share this import created gets linked here. A share the
+			// owner already had stays as it is, even when the file's payback
+			// was re-created at the source since.
+			if n > 0 && sh.IncomeID != nil {
+				pendingLinks = append(pendingLinks, pendingShareLink{shareID: sh.ID, expenseID: e.ID, incomeID: *sh.IncomeID})
+			}
+		}
 	}
 
 	for _, i := range data.Incomes {
@@ -324,7 +360,46 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 			}
 		}
 	}
+
+	// A paid share names the reimbursement income that paid it. Link it
+	// once both sides are in; an income the file leaves out stays unpaid.
+	for _, link := range pendingLinks {
+		_, err := q.GetOwnIncome(ctx, db.GetOwnIncomeParams{ID: link.incomeID, UserID: userID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := q.SetExpenseShareIncome(ctx, db.SetExpenseShareIncomeParams{
+			IncomeID: pgUUID(link.incomeID), ID: link.shareID, ExpenseID: link.expenseID,
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// importShare adds one share to an imported expense and reports whether it
+// was created (0 when the owner already had it).
+func importShare(ctx context.Context, q *db.Queries, expenseID uuid.UUID, sh PartShare, c *ImportCount) (int64, error) {
+	if strings.TrimSpace(sh.Name) == "" {
+		return 0, fail("share", sh.ID, "name is empty")
+	}
+	if !sh.Amount.IsPositive() {
+		return 0, fail("share", sh.ID, "amount must be greater than 0")
+	}
+	if sh.ID == uuid.Nil {
+		return 0, fail("share", sh.ID, "id is missing")
+	}
+	n, err := q.ImportExpenseShare(ctx, db.ImportExpenseShareParams{
+		ID: sh.ID, ExpenseID: expenseID, Name: strings.TrimSpace(sh.Name), Amount: sh.Amount,
+	})
+	if err != nil {
+		return 0, rowFailure("share", sh.ID, err)
+	}
+	count(c, n)
+	return n, nil
 }
 
 // checkIDs refuses a file with a missing or repeated id.
@@ -353,6 +428,11 @@ func checkIDs(data *BudgetData) error {
 	for _, e := range data.Expenses {
 		if err := check("expense", e.ID); err != nil {
 			return err
+		}
+		for _, sh := range e.Shares {
+			if err := check("share", sh.ID); err != nil {
+				return err
+			}
 		}
 	}
 	for _, i := range data.Incomes {
@@ -383,6 +463,9 @@ func adoptIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *Budget
 	}
 	for _, e := range data.Expenses {
 		add(e.ID)
+		for _, sh := range e.Shares {
+			add(sh.ID)
+		}
 	}
 	for _, i := range data.Incomes {
 		add(i.ID)
@@ -391,7 +474,7 @@ func adoptIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *Budget
 		return nil
 	}
 	foreign, err := q.ListForeignBudgetIDs(ctx, db.ListForeignBudgetIDsParams{UserID: userID, TagIds: ids,
-		RuleIds: ids, ExpenseIds: ids, IncomeIds: ids})
+		RuleIds: ids, ExpenseIds: ids, IncomeIds: ids, ShareIds: ids})
 	if err != nil {
 		return err
 	}
@@ -429,6 +512,10 @@ func adoptIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *Budget
 	for i := range data.Expenses {
 		e := &data.Expenses[i]
 		e.ID, e.RuleID, e.Tags = to(e.ID), toOpt(e.RuleID), toAll(e.Tags)
+		for j := range e.Shares {
+			sh := &e.Shares[j]
+			sh.ID, sh.IncomeID = to(sh.ID), toOpt(sh.IncomeID)
+		}
 	}
 	for i := range data.Incomes {
 		r := &data.Incomes[i]
@@ -450,7 +537,7 @@ func DeriveID(owner, id uuid.UUID) uuid.UUID {
 // adoptIDs only a derived id could be, which no real file reaches.
 func checkForeignIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *BudgetData) error {
 	p := db.ListForeignBudgetIDsParams{UserID: userID, TagIds: []uuid.UUID{}, RuleIds: []uuid.UUID{},
-		ExpenseIds: []uuid.UUID{}, IncomeIds: []uuid.UUID{}}
+		ExpenseIds: []uuid.UUID{}, IncomeIds: []uuid.UUID{}, ShareIds: []uuid.UUID{}}
 	for _, t := range data.Tags {
 		p.TagIds = append(p.TagIds, t.ID)
 	}
@@ -459,6 +546,9 @@ func checkForeignIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data 
 	}
 	for _, e := range data.Expenses {
 		p.ExpenseIds = append(p.ExpenseIds, e.ID)
+		for _, sh := range e.Shares {
+			p.ShareIds = append(p.ShareIds, sh.ID)
+		}
 	}
 	for _, i := range data.Incomes {
 		p.IncomeIds = append(p.IncomeIds, i.ID)

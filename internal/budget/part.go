@@ -105,7 +105,18 @@ type PartRecord struct {
 
 type PartExpense struct {
 	PartRecord
-	IsDebt bool `json:"is_debt"`
+	IsDebt bool        `json:"is_debt"`
+	Shares []PartShare `json:"shares,omitempty"`
+}
+
+// PartShare is one part of an expense the owner fronted for someone else
+// (#35), in the expense's currency. A paid share names the reimbursement
+// income that paid it.
+type PartShare struct {
+	ID       uuid.UUID       `json:"id"`
+	Name     string          `json:"name"`
+	Amount   decimal.Decimal `json:"amount"`
+	IncomeID *uuid.UUID      `json:"income_id,omitempty"`
 }
 
 type PartIncome struct {
@@ -195,7 +206,7 @@ func upgradeV0(v0 *BudgetExport) *BudgetData {
 		data.Rules = append(data.Rules, partRule(r, categoryName(r.CategoryID, category.Incomes)))
 	}
 	for _, e := range v0.Expenses {
-		data.Expenses = append(data.Expenses, partExpense(e, categoryName(e.CategoryID, category.Expenses), expenseTags[e.ID]))
+		data.Expenses = append(data.Expenses, partExpense(e, categoryName(e.CategoryID, category.Expenses), expenseTags[e.ID], nil))
 	}
 	for _, i := range v0.Incomes {
 		data.Incomes = append(data.Incomes, partIncome(i, categoryName(i.CategoryID, category.Incomes), incomeTags[i.ID]))
@@ -212,7 +223,7 @@ func partRule(r db.Rule, cat *string) PartRule {
 	}
 }
 
-func partExpense(e db.Expense, cat *string, tags []uuid.UUID) PartExpense {
+func partExpense(e db.Expense, cat *string, tags []uuid.UUID, shares []PartShare) PartExpense {
 	return PartExpense{
 		PartRecord: PartRecord{
 			ID: e.ID, Description: e.Description, Notes: text(e.Notes), Amount: e.Amount, Currency: e.Currency,
@@ -222,7 +233,20 @@ func partExpense(e db.Expense, cat *string, tags []uuid.UUID) PartExpense {
 			Tags: nonNil(tags), CreatedAt: stamp(e.CreatedAt),
 		},
 		IsDebt: e.IsDebt,
+		Shares: shares,
 	}
+}
+
+// partShares are an expense's shares as the budget part carries them.
+func partShares(rows []db.ExpenseShare) []PartShare {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]PartShare, len(rows))
+	for i, sh := range rows {
+		out[i] = PartShare{ID: sh.ID, Name: sh.Name, Amount: sh.Amount, IncomeID: optUUID(sh.IncomeID)}
+	}
+	return out
 }
 
 func partIncome(i db.Income, cat *string, tags []uuid.UUID) PartIncome {

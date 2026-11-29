@@ -37,8 +37,12 @@ One slice of a fixed, system-defined list that a budget record is filed under, a
 _Avoid_: tag, type, bucket
 
 **Reimbursement**:
-Income that pays the owner back for something they spent, such as a friend's share of a dinner. It counts in money on hand but not as income in reports.
+Income that pays the owner back for something they spent, such as a friend's share of a dinner. A **linked** reimbursement is the payment of a share: it is that share's money, already netted into the expense's cost, and never income or a separate reimbursement figure. An **unlinked** one keeps the older behaviour: it counts in money on hand but not as income in reports, and is netted where net spend is read.
 _Avoid_: refund, repayment, payback
+
+**Share**:
+Who owes what for a bill the owner fronted: a name and an amount, in the expense's currency, adding up to no more than the expense. An unpaid share is part of the owner's cost; a paid share is linked to the reimbursement income that paid it, and the reports count only the owner's cost on the expense's date (ADR-0005).
+_Avoid_: split, portion, participant, debtor
 
 **Tag**:
 A free label an owner creates and puts on any number of expenses or incomes, across categories: people, trips, anything a category doesn't capture.
@@ -103,7 +107,7 @@ Money already promised to future-dated expenses: the total of not-skipped expens
 _Avoid_: pending, upcoming, reserved
 
 **Average daily spend**:
-Net spend over the trailing 30 days ending today — expenses less reimbursements, in the owner's timezone — divided by 30 calendar days.
+Net spend over the trailing 30 days ending today — expenses at the owner's cost (paid shares taken off on the expense's date) less unlinked reimbursements, in the owner's timezone — divided by 30 calendar days.
 _Avoid_: burn rate, daily burn, spending rate
 
 **Runway**:

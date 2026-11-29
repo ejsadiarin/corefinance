@@ -52,7 +52,7 @@ func New(port int, pool *pgxpool.Pool, queries *db.Queries, verifier *auth.Verif
 		Verifier: verifier,
 	}
 
-	s.ExpenseHandler = expense.NewHandler(expense.NewServiceWithRates(queries, provider))
+	s.ExpenseHandler = expense.NewHandler(expense.NewServiceWithTransactions(queries, pool, provider))
 	s.IncomeHandler = income.NewHandler(income.NewServiceWithRates(queries, provider))
 	s.CategoryHandler = category.NewHandler(category.NewService(queries))
 	s.TagHandler = tag.NewHandler(tag.NewService(queries))

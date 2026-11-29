@@ -101,7 +101,7 @@ All routes are prefixed with `/budget`.
 | | `/expense-categories` | The fixed expense categories (GET only) |
 | | `/income-categories` | The fixed income categories (GET only) |
 | | `/tags/*` | Tag CRUD + tag associations for expenses/incomes |
-| | `/expenses/*` | Expense CRUD, search, skip, check-skipped, tag management; `GET /expenses?ids=a,b,c` fetches up to 100 of yours by id, leaving out ids that don't exist or aren't yours |
+| | `/expenses/*` | Expense CRUD, search, skip, check-skipped, tag management; `GET /expenses?ids=a,b,c` fetches up to 100 of yours by id, leaving out ids that don't exist or aren't yours; `PUT /expenses/{id}/shares/{share_id}/paid` marks a share paid or unpaid |
 | | `/incomes/*` | Income CRUD, skip, check-skipped, occurrences, tag management; `GET /incomes?ids=a,b,c` likewise |
 | | `/recurring-expenses/*` | Recurring expense rule CRUD |
 | | `/recurring-incomes/*` | Recurring income rule CRUD |

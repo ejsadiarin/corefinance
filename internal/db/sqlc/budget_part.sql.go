@@ -274,6 +274,10 @@ WHERE id = ANY($4::uuid[]) AND user_id <> $2::uuid
 UNION ALL
 SELECT id, 'income'::text FROM incomes
 WHERE id = ANY($5::uuid[]) AND user_id <> $2::uuid
+UNION ALL
+SELECT s.id, 'share'::text FROM expense_shares s
+JOIN expenses e ON e.id = s.expense_id
+WHERE s.id = ANY($6::uuid[]) AND e.user_id <> $2::uuid
 `
 
 type ListForeignBudgetIDsParams struct {
@@ -282,6 +286,7 @@ type ListForeignBudgetIDsParams struct {
 	RuleIds    []uuid.UUID `db:"rule_ids" json:"rule_ids"`
 	ExpenseIds []uuid.UUID `db:"expense_ids" json:"expense_ids"`
 	IncomeIds  []uuid.UUID `db:"income_ids" json:"income_ids"`
+	ShareIds   []uuid.UUID `db:"share_ids" json:"share_ids"`
 }
 
 type ListForeignBudgetIDsRow struct {
@@ -297,6 +302,7 @@ func (q *Queries) ListForeignBudgetIDs(ctx context.Context, arg ListForeignBudge
 		arg.RuleIds,
 		arg.ExpenseIds,
 		arg.IncomeIds,
+		arg.ShareIds,
 	)
 	if err != nil {
 		return nil, err
@@ -324,6 +330,10 @@ UNION ALL
 SELECT id FROM expenses WHERE id = ANY($1::uuid[]) AND user_id = $2::uuid
 UNION ALL
 SELECT id FROM incomes WHERE id = ANY($1::uuid[]) AND user_id = $2::uuid
+UNION ALL
+SELECT s.id FROM expense_shares s
+JOIN expenses e ON e.id = s.expense_id
+WHERE s.id = ANY($1::uuid[]) AND e.user_id = $2::uuid
 `
 
 type ListOwnBudgetIDsParams struct {

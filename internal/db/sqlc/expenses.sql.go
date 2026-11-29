@@ -276,13 +276,14 @@ SELECT
     ec.name AS category_name,
     ec.color AS category_color,
     COUNT(e.id) AS expense_count,
-    COALESCE(SUM(e.amount_php), 0)::numeric AS total_amount
+    COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total_amount
 FROM expense_categories ec
 LEFT JOIN expenses e ON ec.id = e.category_id
     AND e.user_id = $1
     AND ($2::date IS NULL OR e.expense_date >= $2)
     AND ($3::date IS NULL OR e.expense_date <= $3)
     AND e.status != 'skipped'
+LEFT JOIN expense_owner_costs oc ON oc.expense_id = e.id
 WHERE ec.user_id IS NULL AND ec.is_active = true
 GROUP BY ec.id, ec.name, ec.color
 ORDER BY total_amount DESC
@@ -367,13 +368,56 @@ func (q *Queries) GetOwnExpense(ctx context.Context, arg GetOwnExpenseParams) (E
 	return i, err
 }
 
+const getOwnExpenseForUpdate = `-- name: GetOwnExpenseForUpdate :one
+SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM expenses
+WHERE id = $1 AND user_id = $2
+FOR UPDATE
+`
+
+type GetOwnExpenseForUpdateParams struct {
+	ID     uuid.UUID `db:"id" json:"id"`
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+// Locks the expense while a write settles its shares, so a payment and a
+// delete/skip cannot cross.
+func (q *Queries) GetOwnExpenseForUpdate(ctx context.Context, arg GetOwnExpenseForUpdateParams) (Expense, error) {
+	row := q.db.QueryRow(ctx, getOwnExpenseForUpdate, arg.ID, arg.UserID)
+	var i Expense
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.CategoryID,
+		&i.Amount,
+		&i.Currency,
+		&i.Description,
+		&i.Notes,
+		&i.ExpenseDate,
+		&i.Priority,
+		&i.Status,
+		&i.IsDebt,
+		&i.SourceRuleID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.UserEditedAt,
+		&i.Txid,
+		&i.ExchangeRate,
+		&i.AmountPhp,
+		&i.RateDate,
+		&i.OccurredAt,
+		&i.FieldEditedAt,
+	)
+	return i, err
+}
+
 const getTotalExpensesByDateRange = `-- name: GetTotalExpensesByDateRange :one
-SELECT COALESCE(SUM(amount_php), 0)::numeric AS total
-FROM expenses
-WHERE user_id = $1
-  AND expense_date >= $2
-  AND expense_date <= $3
-  AND status != 'skipped'
+SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total
+FROM expenses e
+JOIN expense_owner_costs oc ON oc.expense_id = e.id
+WHERE e.user_id = $1
+  AND e.expense_date >= $2
+  AND e.expense_date <= $3
+  AND e.status != 'skipped'
 `
 
 type GetTotalExpensesByDateRangeParams struct {

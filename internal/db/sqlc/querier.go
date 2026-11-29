@@ -22,6 +22,7 @@ type Querier interface {
 	CreateExpense(ctx context.Context, arg CreateExpenseParams) (Expense, error)
 	// Rule-entry inserts (ADR-0001). The materialize pass is their only caller.
 	CreateExpenseInstance(ctx context.Context, arg CreateExpenseInstanceParams) (int64, error)
+	CreateExpenseShare(ctx context.Context, arg CreateExpenseShareParams) (ExpenseShare, error)
 	// A create with the web's id (ADR-0004). An id already taken inserts
 	// nothing and returns no row; the caller reads it back scoped to the owner
 	// to tell a resend from another owner's id.
@@ -44,12 +45,14 @@ type Querier interface {
 	// to tell a resend from another owner's id.
 	CreateTagWithID(ctx context.Context, arg CreateTagWithIDParams) (Tag, error)
 	DeleteExpense(ctx context.Context, arg DeleteExpenseParams) error
+	DeleteExpenseShare(ctx context.Context, arg DeleteExpenseShareParams) error
 	DeleteIncome(ctx context.Context, arg DeleteIncomeParams) error
 	DeleteRecurringExpenseRule(ctx context.Context, arg DeleteRecurringExpenseRuleParams) error
 	DeleteRecurringIncomeRule(ctx context.Context, arg DeleteRecurringIncomeRuleParams) error
 	DeleteTag(ctx context.Context, arg DeleteTagParams) error
 	GetCategoryBreakdown(ctx context.Context, arg GetCategoryBreakdownParams) ([]GetCategoryBreakdownRow, error)
 	GetExpense(ctx context.Context, arg GetExpenseParams) (GetExpenseRow, error)
+	GetExpenseShare(ctx context.Context, arg GetExpenseShareParams) (ExpenseShare, error)
 	GetExpenseStatsByCategory(ctx context.Context, arg GetExpenseStatsByCategoryParams) ([]GetExpenseStatsByCategoryRow, error)
 	// Review feed (#13): every transaction before the horizon has finished, so
 	// the feed never returns a cursor that a later commit could land behind.
@@ -68,6 +71,9 @@ type Querier interface {
 	// The earliest next occurrence still to come, if any (NULL when none).
 	GetNextWake(ctx context.Context, now pgtype.Timestamptz) (pgtype.Timestamptz, error)
 	GetOwnExpense(ctx context.Context, arg GetOwnExpenseParams) (Expense, error)
+	// Locks the expense while a write settles its shares, so a payment and a
+	// delete/skip cannot cross.
+	GetOwnExpenseForUpdate(ctx context.Context, arg GetOwnExpenseForUpdateParams) (Expense, error)
 	GetOwnIncome(ctx context.Context, arg GetOwnIncomeParams) (Income, error)
 	// The period's posted income, what is spent through today, expenses still
 	// ahead in the period, and the previous period's spent at the same point and
@@ -92,11 +98,13 @@ type Querier interface {
 	GetUpcomingRecurringExpenses(ctx context.Context, userID uuid.UUID) ([]GetUpcomingRecurringExpensesRow, error)
 	// Also skips an entry whose rule already has one on that date for the owner.
 	ImportExpense(ctx context.Context, arg ImportExpenseParams) (int64, error)
+	ImportExpenseShare(ctx context.Context, arg ImportExpenseShareParams) (int64, error)
 	ImportIncome(ctx context.Context, arg ImportIncomeParams) (int64, error)
 	// next_due_at is left NULL: the worker computes it from materialized_through
 	// on its next pass, as for a rule it has never scheduled (ADR-0001).
 	ImportRule(ctx context.Context, arg ImportRuleParams) (int64, error)
 	ImportTag(ctx context.Context, arg ImportTagParams) (int64, error)
+	ListAllExpenseSharesByUser(ctx context.Context, userID uuid.UUID) ([]ExpenseShare, error)
 	ListAllExpenseTagsByUser(ctx context.Context, userID uuid.UUID) ([]ExpenseTag, error)
 	ListAllExpensesByUser(ctx context.Context, userID uuid.UUID) ([]Expense, error)
 	ListAllIncomeTagsByUser(ctx context.Context, userID uuid.UUID) ([]IncomeTag, error)
@@ -113,6 +121,13 @@ type Querier interface {
 	// Categories are one fixed, system-defined list per kind (ADR-0002): rows
 	// with no owner, seeded by migration 00015. Owners can't write them.
 	ListExpenseCategories(ctx context.Context) ([]ExpenseCategory, error)
+	// Shares on an expense (#35): who owes what for a bill the owner fronted.
+	// The write validates that they add up to no more than the expense; the
+	// reads use expense_owner_costs.
+	// The shares of the owner's expenses among expense_ids, for the list and
+	// detail responses.
+	ListExpenseShares(ctx context.Context, arg ListExpenseSharesParams) ([]ExpenseShare, error)
+	ListExpenseSharesForExpense(ctx context.Context, arg ListExpenseSharesForExpenseParams) ([]ExpenseShare, error)
 	ListExpenses(ctx context.Context, arg ListExpensesParams) ([]ListExpensesRow, error)
 	// The caller's expenses among the given ids; ids that don't exist or
 	// belong to someone else are simply absent.
@@ -126,6 +141,9 @@ type Querier interface {
 	ListIncomesByIDs(ctx context.Context, arg ListIncomesByIDsParams) ([]ListIncomesByIDsRow, error)
 	// Which of these ids the owner already has, of any kind.
 	ListOwnBudgetIDs(ctx context.Context, arg ListOwnBudgetIDsParams) ([]uuid.UUID, error)
+	// The paid shares that block deleting or skipping their expense; the error
+	// names them, in the expense's currency.
+	ListPaidExpenseShares(ctx context.Context, arg ListPaidExpenseSharesParams) ([]ListPaidExpenseSharesRow, error)
 	ListRecurringExpenseRules(ctx context.Context, userID uuid.UUID) ([]ListRecurringExpenseRulesRow, error)
 	// ListRecurringExpenseRulesWithPaused lists every rule, paused ones too, so
 	// the web can show a paused rule and resume it.
@@ -173,6 +191,7 @@ type Querier interface {
 	RemoveTagFromExpense(ctx context.Context, arg RemoveTagFromExpenseParams) error
 	RemoveTagFromIncome(ctx context.Context, arg RemoveTagFromIncomeParams) error
 	SearchExpenses(ctx context.Context, arg SearchExpensesParams) ([]SearchExpensesRow, error)
+	SetExpenseShareIncome(ctx context.Context, arg SetExpenseShareIncomeParams) (ExpenseShare, error)
 	SetRuleNextDue(ctx context.Context, arg SetRuleNextDueParams) error
 	// A status edit made at @edited_at, the service's clock like every other
 	// edit time (ADR-0004).
@@ -189,6 +208,7 @@ type Querier interface {
 	// writer stamps updated_at, the worker's skips too). No row means it
 	// moved or is gone.
 	UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (Expense, error)
+	UpdateExpenseShare(ctx context.Context, arg UpdateExpenseShareParams) (ExpenseShare, error)
 	// Applies a merged edit (ADR-0004) only if the record is still as the
 	// merge read it: the same edit times, and no other write since (every
 	// writer stamps updated_at, the worker's skips too). No row means it

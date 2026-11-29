@@ -3,6 +3,8 @@ package expense
 import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+
+	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
 )
 
 type CreateRequest struct {
@@ -25,6 +27,47 @@ type CreateRequest struct {
 	Status       string  `json:"status"`
 	IsDebt       bool    `json:"is_debt"`
 	SourceRuleID *string `json:"source_rule_id,omitempty"`
+	// Shares are the parts of this expense the owner fronted for others
+	// (#35), in the expense's currency.
+	Shares []ShareRequest `json:"shares,omitempty"`
+}
+
+// ShareRequest is one share on an expense: free text for who owes it, and
+// how much, in the expense's currency. An existing share carries its id.
+type ShareRequest struct {
+	ID     *string `json:"id,omitempty"`
+	Name   string  `json:"name"`
+	Amount float64 `json:"amount"`
+}
+
+// SetSharePaidRequest marks a share paid or unpaid. Date is the reimbursement
+// income's date when paid; absent means today in the owner's zone.
+type SetSharePaidRequest struct {
+	Paid bool   `json:"paid"`
+	Date string `json:"date,omitempty"`
+}
+
+// Share is a share on an expense as the API returns it. Paid means a
+// reimbursement income is linked; IncomeID names it.
+type Share struct {
+	ID       uuid.UUID       `json:"id"`
+	Name     string          `json:"name"`
+	Amount   decimal.Decimal `json:"amount"`
+	Paid     bool            `json:"paid"`
+	IncomeID *uuid.UUID      `json:"income_id,omitempty"`
+}
+
+// ExpenseView is an expense with its shares and the totals the owner's cost reads
+// from. PaidBack, StillOwed and OwnerCost are in the expense's currency.
+type ExpenseView struct {
+	db.Expense
+	CategoryName  *string         `json:"category_name"`
+	CategoryColor *string         `json:"category_color"`
+	CategoryIcon  *string         `json:"category_icon"`
+	Shares        []Share         `json:"shares"`
+	PaidBack      decimal.Decimal `json:"paid_back"`
+	StillOwed     decimal.Decimal `json:"still_owed"`
+	OwnerCost     decimal.Decimal `json:"owner_cost"`
 }
 
 // UpdateRequest is an edit, merged field by field (ADR-0004).
@@ -49,6 +92,10 @@ type UpdateRequest struct {
 	Status       string  `json:"status"`
 	IsDebt       bool    `json:"is_debt"`
 	SourceRuleID *string `json:"source_rule_id,omitempty"`
+	// Shares is the full new list when carried: existing shares keep their
+	// id, new ones have none, and an empty list removes the unpaid ones
+	// (#35). Absent leaves the shares as they are.
+	Shares []ShareRequest `json:"shares,omitempty"`
 }
 
 type ListParams struct {

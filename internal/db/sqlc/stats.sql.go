@@ -19,13 +19,14 @@ SELECT
     ec.name AS category_name,
     ec.color AS category_color,
     COUNT(e.id) AS expense_count,
-    COALESCE(SUM(e.amount_php), 0)::numeric AS total_amount
+    COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total_amount
 FROM expense_categories ec
 LEFT JOIN expenses e ON ec.id = e.category_id
     AND e.user_id = $1
     AND e.status != 'skipped'
     AND ($2::date IS NULL OR e.expense_date >= $2)
     AND ($3::date IS NULL OR e.expense_date <= $3)
+LEFT JOIN expense_owner_costs oc ON oc.expense_id = e.id
 WHERE ec.user_id IS NULL AND ec.is_active = true
 GROUP BY ec.id, ec.name, ec.color
 ORDER BY total_amount DESC
@@ -74,7 +75,8 @@ func (q *Queries) GetCategoryBreakdown(ctx context.Context, arg GetCategoryBreak
 const getFiftyThirtyTwenty = `-- name: GetFiftyThirtyTwenty :one
 WITH totals AS (
     SELECT
-        (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+        (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+         JOIN expense_owner_costs oc ON oc.expense_id = e.id
          WHERE e.user_id = $1
            AND e.status != 'skipped'
            AND ($2::date IS NULL OR e.expense_date >= $2)
@@ -89,15 +91,17 @@ WITH totals AS (
          WHERE i.user_id = $1
            AND i.status != 'skipped'
            AND i.category_id IS NOT DISTINCT FROM $4::uuid
+           AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
            AND ($2::date IS NULL OR i.date >= $2)
            AND ($3::date IS NULL OR i.date <= $3)) AS total_reimbursements
 ),
 category_totals AS (
     SELECT
-        COALESCE(SUM(CASE WHEN e.priority = 'need' AND e.status != 'skipped' THEN e.amount_php ELSE 0 END), 0)::numeric AS needs,
-        COALESCE(SUM(CASE WHEN e.priority = 'want' AND e.status != 'skipped' THEN e.amount_php ELSE 0 END), 0)::numeric AS wants,
-        COALESCE(SUM(CASE WHEN e.priority = 'savings' AND e.status != 'skipped' THEN e.amount_php ELSE 0 END), 0)::numeric AS savings
+        COALESCE(SUM(CASE WHEN e.priority = 'need' AND e.status != 'skipped' THEN oc.owner_amount_php ELSE 0 END), 0)::numeric AS needs,
+        COALESCE(SUM(CASE WHEN e.priority = 'want' AND e.status != 'skipped' THEN oc.owner_amount_php ELSE 0 END), 0)::numeric AS wants,
+        COALESCE(SUM(CASE WHEN e.priority = 'savings' AND e.status != 'skipped' THEN oc.owner_amount_php ELSE 0 END), 0)::numeric AS savings
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = $1
       AND ($2::date IS NULL OR e.expense_date >= $2)
       AND ($3::date IS NULL OR e.expense_date <= $3)
@@ -173,7 +177,8 @@ SELECT
        AND e.status != 'skipped'
        AND e.expense_date > $2::date) AS committed,
     (
-        (SELECT COALESCE(SUM(e.amount_php), 0) FROM expenses e
+        (SELECT COALESCE(SUM(oc.owner_amount_php), 0) FROM expenses e
+         JOIN expense_owner_costs oc ON oc.expense_id = e.id
          WHERE e.user_id = $1
            AND e.status != 'skipped'
            AND e.expense_date BETWEEN $3::date AND $2::date)
@@ -181,6 +186,7 @@ SELECT
            WHERE i.user_id = $1
              AND i.status != 'skipped'
              AND i.category_id = $4::uuid
+             AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
              AND i.date BETWEEN $3::date AND $2::date)
     )::numeric AS net_spend
 `
@@ -220,8 +226,9 @@ SELECT
 FROM (
     SELECT
         TO_CHAR(e.expense_date, 'YYYY-MM') AS month,
-        COALESCE(SUM(e.amount_php), 0)::numeric AS total
+        COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = $1
       AND e.expense_date >= $2
       AND e.expense_date <= $3
@@ -287,7 +294,8 @@ SELECT
        AND i.status = 'posted'
        AND i.category_id IS DISTINCT FROM $2::uuid
        AND i.date BETWEEN $3::date AND $4::date) AS posted_income,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = $1
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN $3::date AND LEAST($4::date, $5::date)) AS spent_expenses,
@@ -295,12 +303,15 @@ SELECT
      WHERE i.user_id = $1
        AND i.status != 'skipped'
        AND i.category_id = $2::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND i.date BETWEEN $3::date AND LEAST($4::date, $5::date)) AS spent_reimbursements,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = $1
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN GREATEST($3::date, $6::date) AND $4::date) AS future_expenses,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = $1
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN $7::date AND $8::date) AS previous_spent_expenses,
@@ -308,8 +319,10 @@ SELECT
      WHERE i.user_id = $1
        AND i.status != 'skipped'
        AND i.category_id = $2::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND i.date BETWEEN $7::date AND $8::date) AS previous_spent_reimbursements,
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = $1
        AND e.status != 'skipped'
        AND e.expense_date BETWEEN $7::date AND $9::date) AS previous_total_expenses,
@@ -317,6 +330,7 @@ SELECT
      WHERE i.user_id = $1
        AND i.status != 'skipped'
        AND i.category_id = $2::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND i.date BETWEEN $7::date AND $9::date) AS previous_total_reimbursements
 `
 
@@ -376,7 +390,8 @@ func (q *Queries) GetPeriodBudgetTotals(ctx context.Context, arg GetPeriodBudget
 const getSavingsRate = `-- name: GetSavingsRate :one
 WITH totals AS (
     SELECT
-        (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+        (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+         JOIN expense_owner_costs oc ON oc.expense_id = e.id
          WHERE e.user_id = $1
            AND e.status != 'skipped'
            AND ($2::date IS NULL OR e.expense_date >= $2)
@@ -391,6 +406,7 @@ WITH totals AS (
          WHERE i.user_id = $1
            AND i.status != 'skipped'
            AND i.category_id IS NOT DISTINCT FROM $4::uuid
+           AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
            AND ($2::date IS NULL OR i.date >= $2)
            AND ($3::date IS NULL OR i.date <= $3)) AS total_reimbursements
 )
@@ -443,8 +459,9 @@ SELECT
 FROM (
     SELECT
         DATE_TRUNC('month', e.expense_date) AS month,
-        SUM(e.amount_php)::numeric AS monthly_total
+        SUM(oc.owner_amount_php)::numeric AS monthly_total
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = $1
       AND e.expense_date >= $2
       AND e.expense_date <= $3
@@ -474,7 +491,8 @@ func (q *Queries) GetSpendingVelocity(ctx context.Context, arg GetSpendingVeloci
 
 const getSummary = `-- name: GetSummary :one
 SELECT
-    (SELECT COALESCE(SUM(e.amount_php), 0)::numeric FROM expenses e
+    (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
+     JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = $1
        AND e.status != 'skipped'
        AND ($2::date IS NULL OR e.expense_date >= $2)
@@ -500,6 +518,7 @@ SELECT
      WHERE i.user_id = $1
        AND i.status != 'skipped'
        AND i.category_id IS NOT DISTINCT FROM $4::uuid
+       AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
        AND ($2::date IS NULL OR i.date >= $2)
        AND ($3::date IS NULL OR i.date <= $3)) AS total_reimbursements
 `
@@ -546,10 +565,11 @@ SELECT
 FROM (
     SELECT
         TO_CHAR(e.expense_date, 'YYYY-MM') AS month,
-        COALESCE(SUM(e.amount_php), 0)::numeric AS total_expenses,
+        COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total_expenses,
         0::numeric AS total_incomes,
         0::numeric AS total_reimbursements
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = $1
       AND e.status != 'skipped'
       AND ($2::date IS NULL OR e.expense_date >= $2)
@@ -560,7 +580,10 @@ FROM (
         TO_CHAR(i.date, 'YYYY-MM') AS month,
         0::numeric AS total_expenses,
         COALESCE(SUM(i.amount_php) FILTER (WHERE i.category_id IS DISTINCT FROM $4::uuid), 0)::numeric AS total_incomes,
-        COALESCE(SUM(i.amount_php) FILTER (WHERE i.category_id IS NOT DISTINCT FROM $4::uuid), 0)::numeric AS total_reimbursements
+        COALESCE(SUM(i.amount_php) FILTER (
+            WHERE i.category_id IS NOT DISTINCT FROM $4::uuid
+              AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
+        ), 0)::numeric AS total_reimbursements
     FROM incomes i
     WHERE i.user_id = $1
       AND i.status != 'skipped'
@@ -697,17 +720,20 @@ SELECT
     COALESCE(SUM(incomes), 0)::numeric AS incomes
 FROM (
     SELECT date_trunc($1::text, e.expense_date::timestamp)::date AS bucket_start,
-           e.amount_php AS expenses,
+           oc.owner_amount_php AS expenses,
            0::numeric AS reimbursements,
            0::numeric AS incomes
     FROM expenses e
+    JOIN expense_owner_costs oc ON oc.expense_id = e.id
     WHERE e.user_id = $2
       AND e.status != 'skipped'
       AND e.expense_date BETWEEN $3::date AND $4::date
     UNION ALL
     SELECT date_trunc($1::text, i.date::timestamp)::date AS bucket_start,
            0::numeric AS expenses,
-           CASE WHEN i.category_id = $5::uuid THEN i.amount_php ELSE 0 END AS reimbursements,
+           CASE WHEN i.category_id = $5::uuid
+                     AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
+                THEN i.amount_php ELSE 0 END AS reimbursements,
            CASE WHEN i.category_id IS DISTINCT FROM $5::uuid THEN i.amount_php ELSE 0 END AS incomes
     FROM incomes i
     WHERE i.user_id = $2

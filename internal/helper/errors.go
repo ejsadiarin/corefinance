@@ -22,6 +22,26 @@ var ErrNotFound = errors.New("not found")
 // ErrBadRecordID is a create id that is not a UUID, or is the nil UUID.
 var ErrBadRecordID = errors.New("id must be a non-nil UUID")
 
+// ClientError is a refusal the owner can act on; RespondServiceError answers
+// it with Status and Message instead of a generic 500.
+type ClientError struct {
+	Status  int
+	Message string
+}
+
+func (e *ClientError) Error() string { return e.Message }
+
+// BadRequest is a refusal with a reason the owner can fix.
+func BadRequest(format string, args ...any) error {
+	return &ClientError{Status: http.StatusBadRequest, Message: fmt.Sprintf(format, args...)}
+}
+
+// Conflict is a refusal caused by the record's current state, such as a
+// paid share that would be lost.
+func Conflict(format string, args ...any) error {
+	return &ClientError{Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
 // ParseRecordID reads the optional id a create carries (ADR-0004): nil when
 // absent, so the service picks one.
 func ParseRecordID(raw *string) (*uuid.UUID, error) {
@@ -50,7 +70,10 @@ func ValidateDate(value, fieldName string) error {
 // ADR-0003 promises, a record that is gone to 404 and a taken id to 409
 // (ADR-0004), and everything else to 500.
 func RespondServiceError(w http.ResponseWriter, err error) {
+	var clientErr *ClientError
 	switch {
+	case errors.As(err, &clientErr):
+		RespondErrorJSON(w, clientErr.Status, clientErr.Message)
 	case errors.Is(err, rates.ErrUnsupportedCurrency):
 		RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, rates.ErrRateUnavailable):

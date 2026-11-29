@@ -112,8 +112,30 @@
     "expense": {
       "allOf": [{ "$ref": "#/$defs/record" }],
       "required": ["is_debt"],
-      "properties": { "is_debt": { "type": "boolean" } },
+      "properties": {
+        "is_debt": { "type": "boolean" },
+        "shares": {
+          "description": "Parts of the expense the owner fronted for others (#35), in the expense's currency.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/share" }
+        }
+      },
       "unevaluatedProperties": false
+    },
+    "share": {
+      "type": "object",
+      "required": ["id", "name", "amount"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "amount": { "$ref": "#/$defs/amount" },
+        "income_id": {
+          "description": "The reimbursement income that paid this share; absent while unpaid.",
+          "type": ["string", "null"],
+          "format": "uuid"
+        }
+      }
     },
     "income": {
       "allOf": [{ "$ref": "#/$defs/record" }],

@@ -71,13 +71,19 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		helper.RespondServiceError(w, err)
 		return
 	}
+	view, err := h.expenseView(r.Context(), userID, expense, nil, nil, nil)
+	if err != nil {
+		slog.Error("expense.Create: shares failed", "error", err, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if !created {
 		slog.Info("expense.Create: resend of a saved expense", "id", expense.ID, "user_id", userID)
-		helper.RespondJSON(w, http.StatusOK, expense)
+		helper.RespondJSON(w, http.StatusOK, view)
 		return
 	}
 	slog.Info("expense.Create: expense created", "id", expense.ID, "user_id", userID)
-	helper.RespondJSON(w, http.StatusCreated, expense)
+	helper.RespondJSON(w, http.StatusCreated, view)
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
@@ -96,8 +102,15 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusNotFound, "expense not found")
 		return
 	}
+	view, err := h.expenseView(r.Context(), userID, expenseFromGetRow(expense),
+		textPtr(expense.CategoryName), textPtr(expense.CategoryColor), textPtr(expense.CategoryIcon))
+	if err != nil {
+		slog.Error("expense.Get: shares failed", "error", err, "id", id, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	slog.Debug("expense.Get: success", "id", id, "user_id", userID)
-	helper.RespondJSON(w, http.StatusOK, expense)
+	helper.RespondJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -125,8 +138,21 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	slog.Debug("expense.List: success", "user_id", userID, "count", len(expenses))
-	helper.RespondJSON(w, http.StatusOK, expenses)
+	rows := make([]viewRow, len(expenses))
+	for i, e := range expenses {
+		rows[i] = viewRow{
+			expense: expenseFromListRow(e),
+			name:    textPtr(e.CategoryName), color: textPtr(e.CategoryColor), icon: textPtr(e.CategoryIcon),
+		}
+	}
+	views, err := h.expenseViews(r.Context(), userID, rows)
+	if err != nil {
+		slog.Error("expense.List: shares failed", "error", err, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	slog.Debug("expense.List: success", "user_id", userID, "count", len(views))
+	helper.RespondJSON(w, http.StatusOK, views)
 }
 
 // listByIDs answers GET /expenses?ids=a,b,c: the caller's expenses among
@@ -145,7 +171,20 @@ func (h *Handler) listByIDs(w http.ResponseWriter, r *http.Request, userID uuid.
 		helper.RespondErrorJSON(w, http.StatusInternalServerError, "failed to fetch expenses")
 		return
 	}
-	helper.RespondJSON(w, http.StatusOK, expenses)
+	rows := make([]viewRow, len(expenses))
+	for i, e := range expenses {
+		rows[i] = viewRow{
+			expense: expenseFromListByIDsRow(e),
+			name:    textPtr(e.CategoryName), color: textPtr(e.CategoryColor), icon: textPtr(e.CategoryIcon),
+		}
+	}
+	views, err := h.expenseViews(r.Context(), userID, rows)
+	if err != nil {
+		slog.Error("expense.ListByIDs: shares failed", "error", err, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, "failed to fetch expenses")
+		return
+	}
+	helper.RespondJSON(w, http.StatusOK, views)
 }
 
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
@@ -170,8 +209,21 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	slog.Debug("expense.Search: success", "user_id", userID, "count", len(expenses))
-	helper.RespondJSON(w, http.StatusOK, expenses)
+	rows := make([]viewRow, len(expenses))
+	for i, e := range expenses {
+		rows[i] = viewRow{
+			expense: expenseFromSearchRow(e),
+			name:    textPtr(e.CategoryName), color: textPtr(e.CategoryColor), icon: textPtr(e.CategoryIcon),
+		}
+	}
+	views, err := h.expenseViews(r.Context(), userID, rows)
+	if err != nil {
+		slog.Error("expense.Search: shares failed", "error", err, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	slog.Debug("expense.Search: success", "user_id", userID, "count", len(views))
+	helper.RespondJSON(w, http.StatusOK, views)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
@@ -211,8 +263,14 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		helper.RespondServiceError(w, err)
 		return
 	}
+	view, err := h.expenseView(r.Context(), userID, expense, nil, nil, nil)
+	if err != nil {
+		slog.Error("expense.Update: shares failed", "error", err, "id", id, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	slog.Info("expense.Update: expense updated", "id", id, "user_id", userID)
-	helper.RespondJSON(w, http.StatusOK, expense)
+	helper.RespondJSON(w, http.StatusOK, view)
 }
 
 // validateUpdate checks the fields an edit carries.
@@ -254,7 +312,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	slog.Debug("expense.Delete: request received", "id", id, "user_id", userID)
 	if err := h.service.Delete(r.Context(), id, userID); err != nil {
 		slog.Error("expense.Delete: failed", "error", err, "id", id, "user_id", userID)
-		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		helper.RespondServiceError(w, err)
 		return
 	}
 	slog.Info("expense.Delete: expense deleted", "id", id, "user_id", userID)
@@ -281,11 +339,45 @@ func (h *Handler) Skip(w http.ResponseWriter, r *http.Request) {
 	slog.Debug("expense.Skip: request received", "id", id, "user_id", userID)
 	if err := h.service.Skip(r.Context(), id, userID); err != nil {
 		slog.Error("expense.Skip: failed", "error", err, "id", id, "user_id", userID)
-		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		helper.RespondServiceError(w, err)
 		return
 	}
 	slog.Info("expense.Skip: expense skipped", "id", id, "user_id", userID)
 	helper.RespondJSON(w, http.StatusOK, map[string]string{"status": "skipped"})
+}
+
+func (h *Handler) SetSharePaid(w http.ResponseWriter, r *http.Request) {
+	id, ok := helper.ParseUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	shareID, ok := helper.ParseUUID(w, r, "share_id")
+	if !ok {
+		return
+	}
+	var req SetSharePaidRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	userID, ok := helper.GetUserID(w, r)
+	if !ok {
+		return
+	}
+	slog.Debug("expense.SetSharePaid: request received", "id", id, "share_id", shareID, "user_id", userID)
+	expense, err := h.service.SetSharePaid(r.Context(), userID, id, shareID, req)
+	if err != nil {
+		slog.Error("expense.SetSharePaid: failed", "error", err, "id", id, "share_id", shareID, "user_id", userID)
+		helper.RespondServiceError(w, err)
+		return
+	}
+	view, err := h.expenseView(r.Context(), userID, expense, nil, nil, nil)
+	if err != nil {
+		slog.Error("expense.SetSharePaid: shares failed", "error", err, "id", id, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	helper.RespondJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) CheckSkipped(w http.ResponseWriter, r *http.Request) {

@@ -16,6 +16,13 @@ RETURNING *;
 SELECT * FROM expenses
 WHERE id = $1 AND user_id = $2;
 
+-- name: GetOwnExpenseForUpdate :one
+-- Locks the expense while a write settles its shares, so a payment and a
+-- delete/skip cannot cross.
+SELECT * FROM expenses
+WHERE id = $1 AND user_id = $2
+FOR UPDATE;
+
 -- name: GetExpense :one
 SELECT e.*, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
 FROM expenses e
@@ -89,24 +96,26 @@ SELECT
     ec.name AS category_name,
     ec.color AS category_color,
     COUNT(e.id) AS expense_count,
-    COALESCE(SUM(e.amount_php), 0)::numeric AS total_amount
+    COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total_amount
 FROM expense_categories ec
 LEFT JOIN expenses e ON ec.id = e.category_id
     AND e.user_id = @user_id
     AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
     AND (@end_date::date IS NULL OR e.expense_date <= @end_date)
     AND e.status != 'skipped'
+LEFT JOIN expense_owner_costs oc ON oc.expense_id = e.id
 WHERE ec.user_id IS NULL AND ec.is_active = true
 GROUP BY ec.id, ec.name, ec.color
 ORDER BY total_amount DESC;
 
 -- name: GetTotalExpensesByDateRange :one
-SELECT COALESCE(SUM(amount_php), 0)::numeric AS total
-FROM expenses
-WHERE user_id = $1
-  AND expense_date >= $2
-  AND expense_date <= $3
-  AND status != 'skipped';
+SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric AS total
+FROM expenses e
+JOIN expense_owner_costs oc ON oc.expense_id = e.id
+WHERE e.user_id = $1
+  AND e.expense_date >= $2
+  AND e.expense_date <= $3
+  AND e.status != 'skipped';
 
 -- name: ListAllExpensesByUser :many
 SELECT * FROM expenses

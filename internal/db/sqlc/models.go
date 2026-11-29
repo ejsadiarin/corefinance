@@ -45,6 +45,23 @@ type ExpenseCategory struct {
 	UpdatedAt pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
 }
 
+type ExpenseOwnerCost struct {
+	ExpenseID      uuid.UUID       `db:"expense_id" json:"expense_id"`
+	PaidAmount     decimal.Decimal `db:"paid_amount" json:"paid_amount"`
+	OwnerAmount    decimal.Decimal `db:"owner_amount" json:"owner_amount"`
+	OwnerAmountPhp decimal.Decimal `db:"owner_amount_php" json:"owner_amount_php"`
+}
+
+type ExpenseShare struct {
+	ID        uuid.UUID          `db:"id" json:"id"`
+	ExpenseID uuid.UUID          `db:"expense_id" json:"expense_id"`
+	Name      string             `db:"name" json:"name"`
+	Amount    decimal.Decimal    `db:"amount" json:"amount"`
+	IncomeID  pgtype.UUID        `db:"income_id" json:"income_id"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
 type ExpenseTag struct {
 	ExpenseID uuid.UUID `db:"expense_id" json:"expense_id"`
 	TagID     uuid.UUID `db:"tag_id" json:"tag_id"`
