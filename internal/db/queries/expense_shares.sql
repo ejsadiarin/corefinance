@@ -25,8 +25,10 @@ JOIN expenses e ON e.id = s.expense_id
 WHERE s.id = @id AND s.expense_id = @expense_id AND e.user_id = @user_id;
 
 -- name: CreateExpenseShare :one
-INSERT INTO expense_shares (id, expense_id, name, amount)
-VALUES (@id, @expense_id, @name, @amount)
+-- clock_timestamp, not now(): the shares one write adds keep the order they
+-- were entered in, since they are listed by created_at.
+INSERT INTO expense_shares (id, expense_id, name, amount, created_at)
+VALUES (@id, @expense_id, @name, @amount, clock_timestamp())
 RETURNING *;
 
 -- name: UpdateExpenseShare :one

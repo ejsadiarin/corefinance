@@ -223,3 +223,27 @@ func TestOwnerCost_FullyPaidForeignBillIsZero_Integration(t *testing.T) {
 	assert.Equal(t, "0", paidCost)
 	assert.Equal(t, "112.25", unpaidCost, "a bill with nothing paid keeps its stored PHP amount")
 }
+
+// Shares come back in the order they were entered, though one write saves
+// them all at once.
+func TestCreate_SharesKeepTheirOrder_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	h := NewHandler(NewServiceWithTransactions(db.New(pool), pool, rates.PHPOnly{}))
+	owner := uuid.New()
+	names := []string{"hannah", "zel", "maxy", "nicos", "ana", "ben", "cy", "dee"}
+	var list strings.Builder
+	for i, n := range names {
+		if i > 0 {
+			list.WriteString(",")
+		}
+		list.WriteString(`{"name":"` + n + `","amount":10}`)
+	}
+	created := sendExpense(h, http.MethodPost, "/api/budget/expenses", expenseWithSharesBody(uuid.NewString(), 100, "["+list.String()+"]"), owner)
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	v := decodeExpenseView(t, created)
+	got := make([]string, len(v.Shares))
+	for i, sh := range v.Shares {
+		got[i] = sh.Name
+	}
+	assert.Equal(t, names, got)
+}

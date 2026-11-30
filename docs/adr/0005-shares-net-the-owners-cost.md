@@ -10,6 +10,8 @@ decision 3.
 - **A share is a child row of an expense** (`expense_shares`): a free-text
   name and an amount in the expense's currency. The shares of one expense add
   up to no more than its amount; a write that would exceed it is refused.
+- **Shares keep the order they were entered in;** the shares one write adds are
+  stamped with `clock_timestamp()` so listing by `created_at` keeps it.
 - **Paying a share links it to a reimbursement income.** Marking a share paid
   creates an ordinary income in the `reimbursement` category for the share's
   amount, dated today in the owner's zone by default (a past date can be
@@ -46,7 +48,11 @@ decision 3.
   full `shares` list (existing shares keep their id), responses add `shares`,
   `paid_back`, `still_owed` and `owner_cost`, and
   `PUT /expenses/{id}/shares/{share_id}/paid` marks one paid or unpaid with
-  an optional date. The budget export carries the shares and the income link,
+  an optional date. The web ticks shares off on the expense's Feed card and
+  shows the card at the owner's cost (the bill struck beside it once any
+  share is paid); it syncs the new reimbursement's Feed note at once, and
+  removes it when the share is unmarked. The bill's own amount never changes:
+  money on hand needs the full amount that left the owner's account. The budget export carries the shares and the income link,
   so an import keeps the payment attached; a link to an income the file leaves
   out imports as unpaid.
 

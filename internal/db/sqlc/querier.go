@@ -22,6 +22,8 @@ type Querier interface {
 	CreateExpense(ctx context.Context, arg CreateExpenseParams) (Expense, error)
 	// Rule-entry inserts (ADR-0001). The materialize pass is their only caller.
 	CreateExpenseInstance(ctx context.Context, arg CreateExpenseInstanceParams) (int64, error)
+	// clock_timestamp, not now(): the shares one write adds keep the order they
+	// were entered in, since they are listed by created_at.
 	CreateExpenseShare(ctx context.Context, arg CreateExpenseShareParams) (ExpenseShare, error)
 	// A create with the web's id (ADR-0004). An id already taken inserts
 	// nothing and returns no row; the caller reads it back scoped to the owner

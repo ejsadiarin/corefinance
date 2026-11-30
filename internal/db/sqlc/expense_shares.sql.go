@@ -14,8 +14,8 @@ import (
 )
 
 const createExpenseShare = `-- name: CreateExpenseShare :one
-INSERT INTO expense_shares (id, expense_id, name, amount)
-VALUES ($1, $2, $3, $4)
+INSERT INTO expense_shares (id, expense_id, name, amount, created_at)
+VALUES ($1, $2, $3, $4, clock_timestamp())
 RETURNING id, expense_id, name, amount, income_id, created_at, updated_at
 `
 
@@ -26,6 +26,8 @@ type CreateExpenseShareParams struct {
 	Amount    decimal.Decimal `db:"amount" json:"amount"`
 }
 
+// clock_timestamp, not now(): the shares one write adds keep the order they
+// were entered in, since they are listed by created_at.
 func (q *Queries) CreateExpenseShare(ctx context.Context, arg CreateExpenseShareParams) (ExpenseShare, error) {
 	row := q.db.QueryRow(ctx, createExpenseShare,
 		arg.ID,
