@@ -22,7 +22,8 @@ DROP EXTENSION IF EXISTS pg_uuidv7;
 -- +goose StatementBegin
 -- A random v4 with its first 48 bits replaced by the Unix time in
 -- milliseconds and its version bits set to 7. Also in 00001, for fresh
--- installs, which never get the extension.
+-- installs, which never get the extension. A bridge: 00023 replaces it with
+-- Postgres 18's built-in uuidv7() once the server is 18.
 CREATE OR REPLACE FUNCTION uuid_generate_v7() RETURNS uuid
 LANGUAGE sql VOLATILE PARALLEL SAFE AS $$
     SELECT encode(

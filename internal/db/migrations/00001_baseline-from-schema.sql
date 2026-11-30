@@ -3,7 +3,8 @@
 -- (extensions, tables, constraints, primary keys, foreign keys, indexes).
 -- Faithful copy: only this header comment and the goose annotations differ.
 -- Since 00022, uuid_generate_v7() below is our own function rather than the
--- pg_uuidv7 extension, so a fresh install needs no extension.
+-- pg_uuidv7 extension, so a fresh install needs no extension; 00023 then
+-- moves the defaults to Postgres 18's built-in uuidv7() and drops it.
 
 CREATE SCHEMA IF NOT EXISTS corefinance;
 
