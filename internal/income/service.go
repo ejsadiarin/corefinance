@@ -213,6 +213,11 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 		if !changed {
 			return existing, nil // every field lost: nothing to write
 		}
+		if changesSharedMoney(existing, params) {
+			if err := s.refuseIfPaysShare(ctx, id, userID); err != nil {
+				return db.Income{}, err
+			}
+		}
 		updated, err := s.queries.UpdateIncome(ctx, params)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // edited or deleted meanwhile: merge again from what is there now
@@ -316,8 +321,39 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Incom
 	return p, len(won) > 0, nil
 }
 
+// changesSharedMoney reports whether an edit changes what a reimbursement
+// that pays a share is worth to the reports (#35): its category, amount,
+// currency, or a skip. Its date, text and time stay the owner's to fix.
+func changesSharedMoney(existing db.Income, p db.UpdateIncomeParams) bool {
+	return p.CategoryID != existing.CategoryID ||
+		!p.Amount.Equal(existing.Amount) ||
+		p.Currency != existing.Currency ||
+		(p.Status == "skipped" && existing.Status != "skipped")
+}
+
+// refuseIfPaysShare refuses a write to an income that pays a share on an
+// expense (#35): the share is unmarked on the expense instead, which removes
+// the income with it.
+func (s *Service) refuseIfPaysShare(ctx context.Context, id, userID uuid.UUID) error {
+	share, err := s.queries.GetShareForIncome(ctx, db.GetShareForIncomeParams{
+		IncomeID: pgtype.UUID{Bytes: id, Valid: true},
+		UserID:   userID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return helper.Conflict("this income pays %s; unmark the share on its expense instead",
+		helper.ShareLabel(share.Name, share.Amount, share.Currency))
+}
+
 func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
 	slog.Debug("income.Service.Delete", "id", id, "user_id", userID)
+	if err := s.refuseIfPaysShare(ctx, id, userID); err != nil {
+		return err
+	}
 	return s.queries.DeleteIncome(ctx, db.DeleteIncomeParams{
 		ID:     id,
 		UserID: userID,
@@ -326,6 +362,9 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) er
 
 func (s *Service) Skip(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
 	slog.Debug("income.Service.Skip", "id", id, "user_id", userID)
+	if err := s.refuseIfPaysShare(ctx, id, userID); err != nil {
+		return err
+	}
 	return s.queries.SkipIncome(ctx, db.SkipIncomeParams{
 		ID:       id,
 		UserID:   userID,

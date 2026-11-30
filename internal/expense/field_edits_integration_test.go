@@ -280,6 +280,17 @@ func (r *raceOnRead) GetOwnExpense(ctx context.Context, arg db.GetOwnExpensePara
 	return e, err
 }
 
+// GetOwnExpenseForUpdate is the read Update makes; the race lands after it
+// the same way.
+func (r *raceOnRead) GetOwnExpenseForUpdate(ctx context.Context, arg db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
+	e, err := r.Queries.GetOwnExpenseForUpdate(ctx, arg)
+	if r.between != nil {
+		r.between()
+		r.between = nil
+	}
+	return e, err
+}
+
 // A rule's reconcile skipping the entry mid-merge is not undone by an
 // edit that didn't carry the status.
 func TestUpdate_DoesNotUndoAReconcileSkipThatLandsMidMerge_Integration(t *testing.T) {

@@ -45,7 +45,7 @@ func (s *Service) applyShares(ctx context.Context, q db.Querier, plan sharePlan)
 			continue
 		}
 		if old.IncomeID.Valid {
-			return helper.Conflict("%s is marked paid", shareLabel(old.Name, old.Amount, plan.currency))
+			return helper.Conflict("%s is marked paid", helper.ShareLabel(old.Name, old.Amount, plan.currency))
 		}
 		if err := q.DeleteExpenseShare(ctx, db.DeleteExpenseShareParams{ID: old.ID, ExpenseID: old.ExpenseID}); err != nil {
 			return err
@@ -63,7 +63,7 @@ func (s *Service) applyShares(ctx context.Context, q db.Querier, plan sharePlan)
 					continue
 				}
 				if old.IncomeID.Valid {
-					return helper.Conflict("%s is marked paid", shareLabel(old.Name, old.Amount, plan.currency))
+					return helper.Conflict("%s is marked paid", helper.ShareLabel(old.Name, old.Amount, plan.currency))
 				}
 				if _, err := q.UpdateExpenseShare(ctx, db.UpdateExpenseShareParams{
 					ID: old.ID, ExpenseID: old.ExpenseID, Name: d.name, Amount: d.amount,
@@ -102,10 +102,10 @@ func checkPaidSharesUnchanged(existing []db.ExpenseShare, desired []shareInput, 
 		}
 		d, ok := wanted[old.ID]
 		if !ok {
-			return helper.Conflict("%s is marked paid; unmark it first", shareLabel(old.Name, old.Amount, currency))
+			return helper.Conflict("%s is marked paid; unmark it first", helper.ShareLabel(old.Name, old.Amount, currency))
 		}
 		if d.name != old.Name || !d.amount.Equal(old.Amount) {
-			return helper.Conflict("%s is marked paid; unmark it before changing it", shareLabel(old.Name, old.Amount, currency))
+			return helper.Conflict("%s is marked paid; unmark it before changing it", helper.ShareLabel(old.Name, old.Amount, currency))
 		}
 	}
 	return nil
@@ -116,7 +116,7 @@ func checkPaidSharesUnchanged(existing []db.ExpenseShare, desired []shareInput, 
 func paidSharesError(shares []db.ListPaidExpenseSharesRow) error {
 	labels := make([]string, len(shares))
 	for i, sh := range shares {
-		labels[i] = shareLabel(sh.Name, sh.Amount, sh.Currency)
+		labels[i] = helper.ShareLabel(sh.Name, sh.Amount, sh.Currency)
 	}
 	return paidShareLabels(labels)
 }
@@ -126,7 +126,7 @@ func paidSharesConflict(shares []db.ExpenseShare, currency string) error {
 	var labels []string
 	for _, sh := range shares {
 		if sh.IncomeID.Valid {
-			labels = append(labels, shareLabel(sh.Name, sh.Amount, currency))
+			labels = append(labels, helper.ShareLabel(sh.Name, sh.Amount, currency))
 		}
 	}
 	if len(labels) == 0 {
@@ -140,35 +140,6 @@ func paidShareLabels(labels []string) error {
 		return helper.Conflict("%s is marked paid; unmark it first", labels[0])
 	}
 	return helper.Conflict("%s are marked paid; unmark them first", strings.Join(labels, ", "))
-}
-
-// shareLabel is "Sam's ₱1,500" in the record's currency.
-func shareLabel(name string, amount decimal.Decimal, currency string) string {
-	return fmt.Sprintf("%s's %s", name, shareMoney(amount, currency))
-}
-
-func shareMoney(amount decimal.Decimal, currency string) string {
-	symbol := map[string]string{"PHP": "₱", "USD": "$", "EUR": "€", "JPY": "¥"}[currency]
-	value := amount.StringFixed(2)
-	if strings.HasSuffix(value, ".00") {
-		value = strings.TrimSuffix(value, ".00")
-	}
-	whole, frac, _ := strings.Cut(value, ".")
-	var grouped strings.Builder
-	for i, r := range whole {
-		if i > 0 && (len(whole)-i)%3 == 0 {
-			grouped.WriteByte(',')
-		}
-		grouped.WriteRune(r)
-	}
-	value = grouped.String()
-	if frac != "" {
-		value += "." + frac
-	}
-	if symbol == "" {
-		return currency + " " + value
-	}
-	return symbol + value
 }
 
 // ownerZone is the zone a read or write dates "today" in (coregateway

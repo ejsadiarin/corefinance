@@ -133,7 +133,10 @@ func (q *Queries) GetNextWake(ctx context.Context, now pgtype.Timestamptz) (pgty
 
 const listRuleEntriesToReconcile = `-- name: ListRuleEntriesToReconcile :many
 SELECT id, date, status, user_edited_at FROM (
-    SELECT id, expense_date AS date, status, user_edited_at FROM expenses
+    SELECT id, expense_date AS date, status,
+           COALESCE(user_edited_at,
+                    (SELECT max(s.updated_at) FROM expense_shares s WHERE s.expense_id = expenses.id))::timestamptz AS user_edited_at
+    FROM expenses
     WHERE user_id = $1::uuid AND source_rule_id = $2::uuid AND status != 'skipped'
     UNION ALL
     SELECT id, date, status, user_edited_at FROM incomes
@@ -156,6 +159,8 @@ type ListRuleEntriesToReconcileRow struct {
 
 // Reconciling a rule's entries after a schedule change (#15, ADR-0001): the
 // rule's entries that aren't skipped, with whether the user edited them.
+// An expense the owner put shares on (#35) counts as edited from the last
+// share change, so it is reported for review instead of skipped.
 func (q *Queries) ListRuleEntriesToReconcile(ctx context.Context, arg ListRuleEntriesToReconcileParams) ([]ListRuleEntriesToReconcileRow, error) {
 	rows, err := q.db.Query(ctx, listRuleEntriesToReconcile, arg.Owner, arg.RuleID)
 	if err != nil {
@@ -319,6 +324,7 @@ func (q *Queries) SetRuleNextDue(ctx context.Context, arg SetRuleNextDueParams) 
 const skipExpenseEntries = `-- name: SkipExpenseEntries :exec
 UPDATE expenses SET status = 'skipped', updated_at = now()
 WHERE user_id = $1 AND id = ANY($2::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = expenses.id AND s.income_id IS NOT NULL)
 `
 
 type SkipExpenseEntriesParams struct {
@@ -328,6 +334,8 @@ type SkipExpenseEntriesParams struct {
 
 // A rule's ids live in one of the two tables; each statement touches only
 // its own. Skipping keeps user_edited_at: the rule skipped it, not the user.
+// An expense with a paid share is never skipped here (#35): its
+// reimbursement would be left netting a bill no report counts.
 func (q *Queries) SkipExpenseEntries(ctx context.Context, arg SkipExpenseEntriesParams) error {
 	_, err := q.db.Exec(ctx, skipExpenseEntries, arg.UserID, arg.Ids)
 	return err

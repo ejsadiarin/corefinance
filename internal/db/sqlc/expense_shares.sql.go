@@ -89,6 +89,33 @@ func (q *Queries) GetExpenseShare(ctx context.Context, arg GetExpenseShareParams
 	return i, err
 }
 
+const getShareForIncome = `-- name: GetShareForIncome :one
+SELECT s.name, s.amount, e.currency
+FROM expense_shares s
+JOIN expenses e ON e.id = s.expense_id
+WHERE s.income_id = $1 AND e.user_id = $2
+`
+
+type GetShareForIncomeParams struct {
+	IncomeID pgtype.UUID `db:"income_id" json:"income_id"`
+	UserID   uuid.UUID   `db:"user_id" json:"user_id"`
+}
+
+type GetShareForIncomeRow struct {
+	Name     string          `db:"name" json:"name"`
+	Amount   decimal.Decimal `db:"amount" json:"amount"`
+	Currency string          `db:"currency" json:"currency"`
+}
+
+// The share a reimbursement income pays, if any: an income edit, skip or
+// delete that would change that money is refused while it is linked.
+func (q *Queries) GetShareForIncome(ctx context.Context, arg GetShareForIncomeParams) (GetShareForIncomeRow, error) {
+	row := q.db.QueryRow(ctx, getShareForIncome, arg.IncomeID, arg.UserID)
+	var i GetShareForIncomeRow
+	err := row.Scan(&i.Name, &i.Amount, &i.Currency)
+	return i, err
+}
+
 const importExpenseShare = `-- name: ImportExpenseShare :execrows
 INSERT INTO expense_shares (id, expense_id, name, amount, income_id, created_at)
 VALUES ($1, $2, $3, $4, $5,

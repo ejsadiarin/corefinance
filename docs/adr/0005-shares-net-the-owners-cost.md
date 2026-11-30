@@ -20,7 +20,13 @@ decision 3.
   refused while any share is paid, naming the shares in the error. A paid
   share cannot be removed or rewritten either: unmark it first. Unpaid shares
   are deleted with the expense. Marking a share paid on a skipped expense is
-  refused, since the expense counts nowhere.
+  refused, since the expense counts nowhere. The reimbursement income that
+  pays a share is held the same way from the incomes side: changing its
+  category, amount or currency, skipping it or deleting it is refused, naming
+  the share; its date and text stay editable. A rule's schedule change treats
+  an entry with shares as edited by the owner, so it is reported for review
+  instead of skipped, and its skip never lands on an expense with a paid
+  share.
 - **Reports net paid shares on the expense's date,** at the expense's fixed
   rate and in its category and priority: summary and trend expenses, net,
   savings rate, 50/30/20, category breakdown, period budget spent, cash flow

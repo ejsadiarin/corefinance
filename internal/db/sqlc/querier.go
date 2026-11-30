@@ -87,6 +87,9 @@ type Querier interface {
 	// ADR-0005): background work dates entries in it, and a change recomputes
 	// the user's next due times.
 	GetSeenTimezone(ctx context.Context, userID uuid.UUID) (string, error)
+	// The share a reimbursement income pays, if any: an income edit, skip or
+	// delete that would change that money is refused while it is linked.
+	GetShareForIncome(ctx context.Context, arg GetShareForIncomeParams) (GetShareForIncomeRow, error)
 	GetSpendingVelocity(ctx context.Context, arg GetSpendingVelocityParams) (GetSpendingVelocityRow, error)
 	GetSummary(ctx context.Context, arg GetSummaryParams) (GetSummaryRow, error)
 	GetTag(ctx context.Context, arg GetTagParams) (Tag, error)
@@ -159,6 +162,8 @@ type Querier interface {
 	ListRuleEntriesFeed(ctx context.Context, arg ListRuleEntriesFeedParams) ([]ListRuleEntriesFeedRow, error)
 	// Reconciling a rule's entries after a schedule change (#15, ADR-0001): the
 	// rule's entries that aren't skipped, with whether the user edited them.
+	// An expense the owner put shares on (#35) counts as edited from the last
+	// share change, so it is reported for review instead of skipped.
 	ListRuleEntriesToReconcile(ctx context.Context, arg ListRuleEntriesToReconcileParams) ([]ListRuleEntriesToReconcileRow, error)
 	// Rule entries already written in a date range, skipped ones included: a
 	// skipped entry is still the owner's decision, and the materialize pass does
@@ -198,6 +203,8 @@ type Querier interface {
 	SkipExpense(ctx context.Context, arg SkipExpenseParams) error
 	// A rule's ids live in one of the two tables; each statement touches only
 	// its own. Skipping keeps user_edited_at: the rule skipped it, not the user.
+	// An expense with a paid share is never skipped here (#35): its
+	// reimbursement would be left netting a bill no report counts.
 	SkipExpenseEntries(ctx context.Context, arg SkipExpenseEntriesParams) error
 	// A status edit made at @edited_at, the service's clock like every other
 	// edit time (ADR-0004).

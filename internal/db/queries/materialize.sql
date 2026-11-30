@@ -49,9 +49,14 @@ WHERE id = sqlc.arg(id);
 
 -- Reconciling a rule's entries after a schedule change (#15, ADR-0001): the
 -- rule's entries that aren't skipped, with whether the user edited them.
+-- An expense the owner put shares on (#35) counts as edited from the last
+-- share change, so it is reported for review instead of skipped.
 -- name: ListRuleEntriesToReconcile :many
 SELECT id, date, status, user_edited_at FROM (
-    SELECT id, expense_date AS date, status, user_edited_at FROM expenses
+    SELECT id, expense_date AS date, status,
+           COALESCE(user_edited_at,
+                    (SELECT max(s.updated_at) FROM expense_shares s WHERE s.expense_id = expenses.id))::timestamptz AS user_edited_at
+    FROM expenses
     WHERE user_id = sqlc.arg(owner)::uuid AND source_rule_id = sqlc.arg(rule_id)::uuid AND status != 'skipped'
     UNION ALL
     SELECT id, date, status, user_edited_at FROM incomes
@@ -62,8 +67,11 @@ ORDER BY date;
 -- A rule's ids live in one of the two tables; each statement touches only
 -- its own. Skipping keeps user_edited_at: the rule skipped it, not the user.
 -- name: SkipExpenseEntries :exec
+-- An expense with a paid share is never skipped here (#35): its
+-- reimbursement would be left netting a bill no report counts.
 UPDATE expenses SET status = 'skipped', updated_at = now()
-WHERE user_id = sqlc.arg(user_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
+WHERE user_id = sqlc.arg(user_id) AND id = ANY(sqlc.arg(ids)::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = expenses.id AND s.income_id IS NOT NULL);
 
 -- name: SkipIncomeEntries :exec
 UPDATE incomes SET status = 'skipped', updated_at = now()

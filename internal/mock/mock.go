@@ -100,6 +100,7 @@ type MockQuerier struct {
 	ListExpensesByIDsFn                   func(ctx context.Context, arg db.ListExpensesByIDsParams) ([]db.ListExpensesByIDsRow, error)
 	ListIncomesByIDsFn                    func(ctx context.Context, arg db.ListIncomesByIDsParams) ([]db.ListIncomesByIDsRow, error)
 	ListPaidExpenseSharesFn               func(ctx context.Context, arg db.ListPaidExpenseSharesParams) ([]db.ListPaidExpenseSharesRow, error)
+	GetShareForIncomeFn                   func(ctx context.Context, arg db.GetShareForIncomeParams) (db.GetShareForIncomeRow, error)
 	ListRecurringExpenseRulesFn           func(ctx context.Context, userID uuid.UUID) ([]db.ListRecurringExpenseRulesRow, error)
 	ListRecurringIncomeRulesFn            func(ctx context.Context, userID uuid.UUID) ([]db.Rule, error)
 	ListRecurringExpenseRulesWithPausedFn func(ctx context.Context, userID uuid.UUID) ([]db.ListRecurringExpenseRulesWithPausedRow, error)
@@ -575,6 +576,10 @@ func (m *MockQuerier) ListForeignBudgetIDs(ctx context.Context, arg db.ListForei
 
 func (m *MockQuerier) GetOwnExpenseForUpdate(ctx context.Context, arg db.GetOwnExpenseForUpdateParams) (db.Expense, error) {
 	if m.GetOwnExpenseForUpdateFn == nil {
+		// The locked read is the plain one in a mock: no other writer to wait for.
+		if m.GetOwnExpenseFn != nil {
+			return m.GetOwnExpenseFn(ctx, db.GetOwnExpenseParams{ID: arg.ID, UserID: arg.UserID})
+		}
 		return db.Expense{}, pgx.ErrNoRows
 	}
 	return m.GetOwnExpenseForUpdateFn(ctx, arg)
@@ -620,6 +625,14 @@ func (m *MockQuerier) ListPaidExpenseShares(ctx context.Context, arg db.ListPaid
 		return []db.ListPaidExpenseSharesRow{}, nil
 	}
 	return m.ListPaidExpenseSharesFn(ctx, arg)
+}
+
+// GetShareForIncome defaults to no share: the income isn't linked.
+func (m *MockQuerier) GetShareForIncome(ctx context.Context, arg db.GetShareForIncomeParams) (db.GetShareForIncomeRow, error) {
+	if m.GetShareForIncomeFn == nil {
+		return db.GetShareForIncomeRow{}, pgx.ErrNoRows
+	}
+	return m.GetShareForIncomeFn(ctx, arg)
 }
 
 func (m *MockQuerier) ListExpenseShares(ctx context.Context, arg db.ListExpenseSharesParams) ([]db.ExpenseShare, error) {

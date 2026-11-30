@@ -66,3 +66,11 @@ INSERT INTO expense_shares (id, expense_id, name, amount, income_id, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(expense_id), sqlc.arg(name), sqlc.arg(amount), sqlc.narg(income_id),
         COALESCE(sqlc.narg(created_at)::timestamptz, now()))
 ON CONFLICT DO NOTHING;
+
+-- name: GetShareForIncome :one
+-- The share a reimbursement income pays, if any: an income edit, skip or
+-- delete that would change that money is refused while it is linked.
+SELECT s.name, s.amount, e.currency
+FROM expense_shares s
+JOIN expenses e ON e.id = s.expense_id
+WHERE s.income_id = @income_id AND e.user_id = @user_id;

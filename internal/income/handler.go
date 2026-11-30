@@ -228,7 +228,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	slog.Debug("income.Delete: request received", "id", id, "user_id", userID)
 	if err := h.service.Delete(r.Context(), id, userID); err != nil {
 		slog.Error("income.Delete: failed", "error", err, "id", id, "user_id", userID)
-		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		helper.RespondServiceError(w, err)
 		return
 	}
 	slog.Info("income.Delete: income deleted", "id", id, "user_id", userID)
@@ -255,7 +255,7 @@ func (h *Handler) Skip(w http.ResponseWriter, r *http.Request) {
 	slog.Debug("income.Skip: request received", "id", id, "user_id", userID)
 	if err := h.service.Skip(r.Context(), id, userID); err != nil {
 		slog.Error("income.Skip: failed", "error", err, "id", id, "user_id", userID)
-		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		helper.RespondServiceError(w, err)
 		return
 	}
 	slog.Info("income.Skip: income skipped", "id", id, "user_id", userID)

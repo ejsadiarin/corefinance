@@ -337,7 +337,9 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 	var updated db.Expense
 	err = s.inTx(ctx, func(q db.Querier) error {
 		for range maxMergeAttempts {
-			existing, found, err := s.ownIn(ctx, q, id, userID)
+			// Locked like a delete, skip or payment, so a share paid
+			// meanwhile can't be dropped by an edit that read it unpaid.
+			existing, found, err := s.lockExpense(ctx, q, id, userID)
 			if err != nil {
 				return err
 			}
@@ -349,12 +351,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, re
 				return err
 			}
 			if !changed {
-				if plan.touched {
-					if err := s.applyShares(ctx, q, plan); err != nil {
-						return err
-					}
-				}
-				updated = existing // every field lost: nothing on the record to write
+				updated = existing // every field lost: nothing to write
 				return nil
 			}
 			updated, err = q.UpdateExpense(ctx, params)
@@ -475,12 +472,14 @@ func (s *Service) merge(ctx context.Context, q db.Querier, userID uuid.UUID, exi
 	p.AmountPhp = conv.AmountPHP
 	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
 
-	changed := len(won) > 0
 	sharesCarried := req.Carried == nil || req.Carried["shares"]
 	sharesWon := req.Shares != nil && sharesCarried && times.Wins("shares", at)
 	if sharesWon {
 		won = append(won, "shares")
 	}
+	// A shares-only edit still writes the record, so its edit time and
+	// user_edited_at are kept like any other field's (ADR-0004).
+	changed := len(won) > 0
 
 	existingShares, err := q.ListExpenseSharesForExpense(ctx, db.ListExpenseSharesForExpenseParams{
 		ExpenseID: existing.ID,
@@ -494,7 +493,7 @@ func (s *Service) merge(ctx context.Context, q db.Querier, userID uuid.UUID, exi
 		for _, sh := range existingShares {
 			if sh.IncomeID.Valid {
 				return db.UpdateExpenseParams{}, false, sharePlan{}, helper.Conflict(
-					"%s is marked paid; unmark it before changing the currency", shareLabel(sh.Name, sh.Amount, existing.Currency))
+					"%s is marked paid; unmark it before changing the currency", helper.ShareLabel(sh.Name, sh.Amount, existing.Currency))
 			}
 		}
 	}
