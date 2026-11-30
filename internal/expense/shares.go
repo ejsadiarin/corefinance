@@ -157,19 +157,23 @@ func ownerZone(ctx context.Context, q db.Querier, userID uuid.UUID) (*time.Locat
 }
 
 // paidShareDate is the reimbursement income's date: the one the write gives
-// (a past day it was paid on), else today in the owner's zone.
+// (the day it was paid, today or earlier), else today in the owner's zone.
 func (s *Service) paidShareDate(ctx context.Context, q db.Querier, userID uuid.UUID, raw string) (string, error) {
-	if raw != "" {
-		if err := helper.ValidateDate(raw, "date"); err != nil {
-			return "", helper.BadRequest("%s", err.Error())
-		}
-		return raw, nil
-	}
 	loc, err := ownerZone(ctx, q, userID)
 	if err != nil {
 		return "", err
 	}
-	return materialize.DateIn(time.Now(), loc).Format("2006-01-02"), nil
+	today := materialize.DateIn(time.Now(), loc).Format("2006-01-02")
+	if raw == "" {
+		return today, nil
+	}
+	if err := helper.ValidateDate(raw, "date"); err != nil {
+		return "", helper.BadRequest("%s", err.Error())
+	}
+	if raw > today {
+		return "", helper.BadRequest("a share is marked paid on the day the money arrived; %s is after today", raw)
+	}
+	return raw, nil
 }
 
 // SetSharePaid marks a share paid, creating its reimbursement income, or
@@ -208,12 +212,6 @@ func (s *Service) SetSharePaid(ctx context.Context, userID, expenseID, shareID u
 			if err != nil {
 				return err
 			}
-			status := "posted"
-			if loc, err := ownerZone(ctx, q, userID); err == nil {
-				if date > materialize.DateIn(time.Now(), loc).Format("2006-01-02") {
-					status = "pending"
-				}
-			}
 			income, err := q.CreateIncome(ctx, db.CreateIncomeParams{
 				UserID:       userID,
 				CategoryID:   pgtype.UUID{Bytes: category.Reimbursement, Valid: true},
@@ -225,7 +223,7 @@ func (s *Service) SetSharePaid(ctx context.Context, userID, expenseID, shareID u
 				Description:  fmt.Sprintf("%s: reimbursement for %s", share.Name, e.Description),
 				Date:         helper.ToPgDate(date),
 				Priority:     e.Priority,
-				Status:       status,
+				Status:       "posted",
 			})
 			if err != nil {
 				return err
@@ -233,7 +231,9 @@ func (s *Service) SetSharePaid(ctx context.Context, userID, expenseID, shareID u
 			if _, err := q.SetExpenseShareIncome(ctx, db.SetExpenseShareIncomeParams{
 				IncomeID: pgtype.UUID{Bytes: income.ID, Valid: true}, ID: share.ID, ExpenseID: expenseID,
 			}); err != nil {
-				// Don't leave a reimbursement nobody can see or unmark.
+				// In a transaction the rollback removes the income; without
+				// one (a service built with no pool), don't leave a
+				// reimbursement nobody can see or unmark.
 				_ = q.DeleteIncome(ctx, db.DeleteIncomeParams{ID: income.ID, UserID: userID})
 				return err
 			}

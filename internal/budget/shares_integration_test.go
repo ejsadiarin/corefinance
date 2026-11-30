@@ -129,3 +129,46 @@ func TestBudgetPart_RefusesSharesThatAddUpToMoreThanTheExpense_Integration(t *te
 	require.NotEmpty(t, res.Errors)
 	assert.Contains(t, res.Errors[0].Reason, "shares add up to more")
 }
+
+// A file whose paid shares point at an income that can't pay them — one
+// that is no reimbursement, or one another share already has — imports
+// those shares unpaid instead of failing.
+func TestBudgetPart_ImportsAShareWithABadPaymentLinkAsUnpaid_Integration(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.SetupTestDB(t)
+	svc := NewServiceWithRates(db.New(pool), pool, importRates{})
+	owner := uuid.New()
+	_, _, _, incomeID := seedSharedExpense(t, pool, owner)
+
+	countPaid := func(user uuid.UUID) (shares, paid int) {
+		t.Helper()
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*), count(income_id) FROM expense_shares s
+			JOIN expenses e ON e.id = s.expense_id WHERE e.user_id = $1`, user).Scan(&shares, &paid))
+		return
+	}
+
+	// Both shares claim Sam's payment.
+	part, err := svc.Export(ctx, owner)
+	require.NoError(t, err)
+	for i := range part.Data.Expenses[0].Shares {
+		part.Data.Expenses[0].Shares[i].IncomeID = &incomeID
+	}
+	data, version := writeAndRead(t, part)
+	twice := uuid.New()
+	importOK(t, svc, twice, data, version)
+	shares, paid := countPaid(twice)
+	assert.Equal(t, 2, shares)
+	assert.Equal(t, 1, paid)
+
+	// The payment is filed as salary, not a reimbursement.
+	part, err = svc.Export(ctx, owner)
+	require.NoError(t, err)
+	salary := "salary"
+	part.Data.Incomes[0].Category = &salary
+	data, version = writeAndRead(t, part)
+	notReimbursement := uuid.New()
+	importOK(t, svc, notReimbursement, data, version)
+	shares, paid = countPaid(notReimbursement)
+	assert.Equal(t, 2, shares)
+	assert.Zero(t, paid)
+}

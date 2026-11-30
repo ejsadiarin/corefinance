@@ -177,3 +177,49 @@ func TestUpdate_WaitsForAPaymentInFlight_Integration(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A share is marked paid on the day the money arrived, never a later one.
+func TestSetSharePaid_RefusesAFutureDate_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	h := NewHandler(NewServiceWithTransactions(db.New(pool), pool, rates.PHPOnly{}))
+	owner, id := uuid.New(), uuid.New()
+	created := sendExpense(h, http.MethodPost, "/api/budget/expenses", expenseWithSharesBody(id.String(), 100,
+		`[{"name":"Sam","amount":60}]`), owner)
+	require.Equal(t, http.StatusCreated, created.Code)
+	shareID := decodeExpenseView(t, created).Shares[0].ID
+
+	rec := sendExpense(h, http.MethodPut, "/api/budget/expenses/"+id.String()+"/shares/"+shareID.String()+"/paid",
+		`{"paid":true,"date":"2099-01-01"}`, owner)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "after today")
+	var incomes int
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM incomes WHERE user_id = $1`, owner).Scan(&incomes))
+	assert.Zero(t, incomes)
+}
+
+// A foreign-currency bill paid back in full costs the owner nothing, not a
+// centavo left from rounding: $1 at 56.125 is stored as ₱56.13.
+func TestOwnerCost_FullyPaidForeignBillIsZero_Integration(t *testing.T) {
+	pool := testutil.SetupTestDB(t)
+	ctx := context.Background()
+	owner, expenseID, incomeID := uuid.New(), uuid.New(), uuid.New()
+	_, err := pool.Exec(ctx, `INSERT INTO expenses (id, user_id, amount, currency, exchange_rate, amount_php, rate_date,
+		description, expense_date, priority, status)
+		VALUES ($1, $2, 1, 'USD', 56.125, 56.13, '2026-11-20', 'coffee', '2026-11-20', 'want', 'posted'),
+		       ($3, $2, 2, 'USD', 56.125, 112.25, '2026-11-20', 'snacks', '2026-11-20', 'want', 'posted')`,
+		expenseID, owner, uuid.New())
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, date, priority, status)
+		VALUES ($1, $2, $3, 1, 'USD', 56.125, 56.13, '2026-11-21', 'Sam', '2026-11-21', 'want', 'posted')`, incomeID, owner, category.Reimbursement)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO expense_shares (expense_id, name, amount, income_id) VALUES ($1, 'Sam', 1, $2)`, expenseID, incomeID)
+	require.NoError(t, err)
+
+	var paidCost, unpaidCost string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT
+		(SELECT owner_amount_php FROM expense_owner_costs WHERE expense_id = $1)::text,
+		(SELECT oc.owner_amount_php FROM expense_owner_costs oc JOIN expenses e ON e.id = oc.expense_id
+		 WHERE e.user_id = $2 AND e.id <> $1)::text`, expenseID, owner).Scan(&paidCost, &unpaidCost))
+	assert.Equal(t, "0", paidCost)
+	assert.Equal(t, "112.25", unpaidCost, "a bill with nothing paid keeps its stored PHP amount")
+}

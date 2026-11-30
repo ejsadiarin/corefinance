@@ -362,13 +362,25 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 	}
 
 	// A paid share names the reimbursement income that paid it. Link it
-	// once both sides are in; an income the file leaves out stays unpaid.
+	// once both sides are in. A link to an income the file leaves out, to one
+	// that is no reimbursement, or to one another share already has, imports
+	// the share unpaid.
 	for _, link := range pendingLinks {
-		_, err := q.GetOwnIncome(ctx, db.GetOwnIncomeParams{ID: link.incomeID, UserID: userID})
+		inc, err := q.GetOwnIncome(ctx, db.GetOwnIncomeParams{ID: link.incomeID, UserID: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
+			return err
+		}
+		// Only a reimbursement pays a share, and only one share: a file
+		// that says otherwise imports the share unpaid.
+		if !inc.CategoryID.Valid || uuid.UUID(inc.CategoryID.Bytes) != category.Reimbursement {
+			continue
+		}
+		if _, err := q.GetShareForIncome(ctx, db.GetShareForIncomeParams{IncomeID: pgUUID(link.incomeID), UserID: userID}); err == nil {
+			continue
+		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		if _, err := q.SetExpenseShareIncome(ctx, db.SetExpenseShareIncomeParams{
