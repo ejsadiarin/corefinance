@@ -110,6 +110,31 @@ func (q *Queries) GetTag(ctx context.Context, arg GetTagParams) (Tag, error) {
 	return i, err
 }
 
+const getTagByName = `-- name: GetTagByName :one
+SELECT id, user_id, name, color, created_at FROM tags
+WHERE user_id = $1 AND lower(btrim(name)) = lower(btrim($2::text))
+`
+
+type GetTagByNameParams struct {
+	UserID uuid.UUID `db:"user_id" json:"user_id"`
+	Name   string    `db:"name" json:"name"`
+}
+
+// The owner's tag of this name, ignoring case and surrounding spaces: a
+// name is the owner's once (tags_owner_name_key).
+func (q *Queries) GetTagByName(ctx context.Context, arg GetTagByNameParams) (Tag, error) {
+	row := q.db.QueryRow(ctx, getTagByName, arg.UserID, arg.Name)
+	var i Tag
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Color,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listTags = `-- name: ListTags :many
 SELECT id, user_id, name, color, created_at FROM tags
 WHERE user_id = $1

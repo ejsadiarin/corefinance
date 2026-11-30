@@ -30,3 +30,9 @@ RETURNING *;
 -- name: DeleteTag :exec
 DELETE FROM tags
 WHERE id = $1 AND user_id = $2;
+
+-- name: GetTagByName :one
+-- The owner's tag of this name, ignoring case and surrounding spaces: a
+-- name is the owner's once (tags_owner_name_key).
+SELECT * FROM tags
+WHERE user_id = @user_id AND lower(btrim(name)) = lower(btrim(@name::text));

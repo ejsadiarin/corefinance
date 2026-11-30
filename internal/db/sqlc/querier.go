@@ -95,6 +95,9 @@ type Querier interface {
 	GetSpendingVelocity(ctx context.Context, arg GetSpendingVelocityParams) (GetSpendingVelocityRow, error)
 	GetSummary(ctx context.Context, arg GetSummaryParams) (GetSummaryRow, error)
 	GetTag(ctx context.Context, arg GetTagParams) (Tag, error)
+	// The owner's tag of this name, ignoring case and surrounding spaces: a
+	// name is the owner's once (tags_owner_name_key).
+	GetTagByName(ctx context.Context, arg GetTagByNameParams) (Tag, error)
 	GetTagsByExpenseID(ctx context.Context, expenseID uuid.UUID) ([]Tag, error)
 	GetTagsByIncomeID(ctx context.Context, incomeID uuid.UUID) ([]Tag, error)
 	GetTotalExpensesByDateRange(ctx context.Context, arg GetTotalExpensesByDateRangeParams) (decimal.Decimal, error)

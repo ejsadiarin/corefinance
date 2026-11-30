@@ -45,7 +45,7 @@ Who owes what for a bill the owner fronted: a name and an amount, in the expense
 _Avoid_: split, portion, participant, debtor
 
 **Tag**:
-A free label an owner creates and puts on any number of expenses or incomes, across categories: people, trips, anything a category doesn't capture.
+A free label an owner creates and puts on any number of expenses or incomes, across categories: people, trips, anything a category doesn't capture. Its name is the owner's once, ignoring case and surrounding spaces: creating a name the owner already has answers that tag, and renaming onto one is refused.
 _Avoid_: category, label
 
 **Priority**:

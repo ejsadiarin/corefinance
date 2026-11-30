@@ -2,6 +2,7 @@ package tag
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -107,6 +108,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	tag, err := h.service.Update(r.Context(), id, userID, req)
 	if err != nil {
 		slog.Error("tag.Update: failed", "error", err, "id", id, "user_id", userID)
+		var clientErr *helper.ClientError
+		if errors.As(err, &clientErr) {
+			helper.RespondServiceError(w, err)
+			return
+		}
 		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}

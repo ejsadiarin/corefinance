@@ -134,6 +134,11 @@ type Tag struct {
 	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
 }
 
+type TagMerge struct {
+	ID   uuid.UUID   `db:"id" json:"id"`
+	Keep interface{} `db:"keep" json:"keep"`
+}
+
 type UserTimezone struct {
 	UserID   uuid.UUID          `db:"user_id" json:"user_id"`
 	Timezone string             `db:"timezone" json:"timezone"`

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
 	"github.com/ejsadiarin/corefinance/internal/helper"
@@ -36,6 +38,9 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 	}
 	if id == nil {
 		tag, err := s.queries.CreateTag(ctx, params)
+		if nameTaken(err) {
+			return s.named(ctx, userID, req.Name)
+		}
 		return tag, err == nil, err
 	}
 	tag, err := s.queries.CreateTagWithID(ctx, db.CreateTagWithIDParams{
@@ -44,6 +49,11 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		Name:   params.Name,
 		Color:  params.Color,
 	})
+	if nameTaken(err) {
+		// Another device made a tag of this name first: the owner's tag is
+		// that one, and the web moves its queued links onto its id.
+		return s.named(ctx, userID, req.Name)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The id is taken: by a racing resend of the owner's, or by another
 		// owner's tag.
@@ -57,6 +67,20 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		return db.Tag{}, false, err
 	}
 	return tag, true, nil
+}
+
+// nameTaken tells a write refused because the owner already has a tag of
+// that name (tags_owner_name_key).
+func nameTaken(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "tags_owner_name_key"
+}
+
+// named is the owner's existing tag of this name, answered to a create as
+// a tag already there (created false).
+func (s *Service) named(ctx context.Context, userID uuid.UUID, name string) (db.Tag, bool, error) {
+	tag, err := s.queries.GetTagByName(ctx, db.GetTagByNameParams{UserID: userID, Name: name})
+	return tag, false, err
 }
 
 func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]db.Tag, error) {
@@ -74,12 +98,16 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID, userID uuid.UUID) (db.T
 
 func (s *Service) Update(ctx context.Context, id uuid.UUID, userID uuid.UUID, req UpdateRequest) (db.Tag, error) {
 	slog.Debug("tag.Service.Update", "id", id, "user_id", userID)
-	return s.queries.UpdateTag(ctx, db.UpdateTagParams{
+	tag, err := s.queries.UpdateTag(ctx, db.UpdateTagParams{
 		ID:     id,
 		UserID: userID,
 		Name:   req.Name,
 		Color:  helper.ToPgText(req.Color),
 	})
+	if nameTaken(err) {
+		return db.Tag{}, helper.Conflict("you already have a tag named #%s", strings.TrimSpace(req.Name))
+	}
+	return tag, err
 }
 
 func (s *Service) Delete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {

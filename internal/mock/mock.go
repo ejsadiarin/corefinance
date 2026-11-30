@@ -100,6 +100,7 @@ type MockQuerier struct {
 	ListExpensesByIDsFn                   func(ctx context.Context, arg db.ListExpensesByIDsParams) ([]db.ListExpensesByIDsRow, error)
 	ListIncomesByIDsFn                    func(ctx context.Context, arg db.ListIncomesByIDsParams) ([]db.ListIncomesByIDsRow, error)
 	ListPaidExpenseSharesFn               func(ctx context.Context, arg db.ListPaidExpenseSharesParams) ([]db.ListPaidExpenseSharesRow, error)
+	GetTagByNameFn                        func(ctx context.Context, arg db.GetTagByNameParams) (db.Tag, error)
 	GetShareForIncomeFn                   func(ctx context.Context, arg db.GetShareForIncomeParams) (db.GetShareForIncomeRow, error)
 	ListRecurringExpenseRulesFn           func(ctx context.Context, userID uuid.UUID) ([]db.ListRecurringExpenseRulesRow, error)
 	ListRecurringIncomeRulesFn            func(ctx context.Context, userID uuid.UUID) ([]db.Rule, error)
@@ -272,6 +273,14 @@ func (m *MockQuerier) GetSpendingVelocity(ctx context.Context, arg db.GetSpendin
 
 func (m *MockQuerier) GetSummary(ctx context.Context, arg db.GetSummaryParams) (db.GetSummaryRow, error) {
 	return m.GetSummaryFn(ctx, arg)
+}
+
+// GetTagByName defaults to no tag of that name.
+func (m *MockQuerier) GetTagByName(ctx context.Context, arg db.GetTagByNameParams) (db.Tag, error) {
+	if m.GetTagByNameFn == nil {
+		return db.Tag{}, pgx.ErrNoRows
+	}
+	return m.GetTagByNameFn(ctx, arg)
 }
 
 func (m *MockQuerier) GetTag(ctx context.Context, arg db.GetTagParams) (db.Tag, error) {
