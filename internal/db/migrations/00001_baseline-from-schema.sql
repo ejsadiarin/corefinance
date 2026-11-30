@@ -2,10 +2,26 @@
 -- Baseline capturing services/corefinance/internal/db/schema.sql verbatim
 -- (extensions, tables, constraints, primary keys, foreign keys, indexes).
 -- Faithful copy: only this header comment and the goose annotations differ.
+-- Since 00022, uuid_generate_v7() below is our own function rather than the
+-- pg_uuidv7 extension, so a fresh install needs no extension.
 
 CREATE SCHEMA IF NOT EXISTS corefinance;
 
-CREATE EXTENSION IF NOT EXISTS pg_uuidv7;
+-- +goose StatementBegin
+-- UUIDv7 ids from core Postgres alone: a random v4 with its first 48 bits
+-- replaced by the Unix time in milliseconds and its version bits set to 7.
+-- This was the pg_uuidv7 extension until migration 00022, which explains why.
+CREATE OR REPLACE FUNCTION uuid_generate_v7() RETURNS uuid
+LANGUAGE sql VOLATILE PARALLEL SAFE AS $$
+    SELECT encode(
+        set_bit(set_bit(
+            overlay(uuid_send(gen_random_uuid())
+                    PLACING substring(int8send((extract(epoch FROM clock_timestamp()) * 1000)::bigint) FROM 3)
+                    FROM 1 FOR 6),
+            52, 1), 53, 1),
+        'hex')::uuid
+$$;
+-- +goose StatementEnd
 
 CREATE TABLE expense_categories (
     id uuid DEFAULT uuid_generate_v7() NOT NULL,
@@ -178,4 +194,4 @@ DROP TABLE IF EXISTS recurring_income_rules CASCADE;
 DROP TABLE IF EXISTS expense_categories CASCADE;
 DROP TABLE IF EXISTS income_categories CASCADE;
 DROP TABLE IF EXISTS tags CASCADE;
-DROP EXTENSION IF EXISTS pg_uuidv7;
+DROP FUNCTION IF EXISTS uuid_generate_v7();

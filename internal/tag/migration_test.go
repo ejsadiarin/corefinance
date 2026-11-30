@@ -3,6 +3,7 @@ package tag
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -61,4 +62,43 @@ func TestMigration00021_MergesTagsOfOneName_Integration(t *testing.T) {
 	// The name is the owner's once from now on.
 	_, err = pool.Exec(ctx, `INSERT INTO tags (user_id, name) VALUES ($1, 'INOM')`, owner)
 	assert.Error(t, err)
+}
+
+// 00022 keeps uuid_generate_v7() as a plain function, with no extension:
+// rows from before keep their ids, and new rows still get version 7 ids
+// stamped with the current time, in order.
+func TestMigration00022_IDsStayVersion7WithoutExtension_Integration(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.SetupTestDBThrough(t, "00021")
+	owner := uuid.New()
+
+	var before uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx,
+		`INSERT INTO tags (user_id, name) VALUES ($1, 'before') RETURNING id`, owner).Scan(&before))
+
+	testutil.ApplyMigration(t, pool, "00022")
+
+	var extensions int
+	require.NoError(t, pool.QueryRow(ctx,
+		`SELECT count(*) FROM pg_extension WHERE extname = 'pg_uuidv7'`).Scan(&extensions))
+	assert.Zero(t, extensions)
+
+	var kept int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM tags WHERE id = $1`, before).Scan(&kept))
+	assert.Equal(t, 1, kept)
+
+	var first, second uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx,
+		`INSERT INTO tags (user_id, name) VALUES ($1, 'first') RETURNING id`, owner).Scan(&first))
+	require.NoError(t, pool.QueryRow(ctx,
+		`INSERT INTO tags (user_id, name) VALUES ($1, 'second') RETURNING id`, owner).Scan(&second))
+
+	for _, id := range []uuid.UUID{before, first, second} {
+		assert.Equal(t, uuid.Version(7), id.Version(), id.String())
+		assert.Equal(t, uuid.RFC4122, id.Variant(), id.String())
+		sec, nsec := id.Time().UnixTime()
+		assert.WithinDuration(t, time.Now(), time.Unix(sec, nsec), time.Minute, id.String())
+	}
+	assert.Less(t, before.String(), first.String())
+	assert.LessOrEqual(t, first.String()[:13], second.String()[:13], "the time prefix never goes back")
 }

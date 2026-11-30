@@ -55,7 +55,7 @@ func ApplyMigrationErr(t *testing.T, pool *pgxpool.Pool, prefix string) error {
 			if err != nil {
 				t.Fatalf("read %s: %v", f, err)
 			}
-			_, err = pool.Exec(context.Background(), adaptSchemaForTests([]byte(up)))
+			_, err = pool.Exec(context.Background(), up)
 			return err
 		}
 	}
@@ -72,7 +72,7 @@ func setupTestDB(t *testing.T, through string) *pgxpool.Pool {
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
-		"postgres:16-alpine",
+		"postgres:18-alpine",
 		postgres.WithDatabase("corefinance_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test"),
@@ -125,18 +125,12 @@ func setupTestDB(t *testing.T, through string) *pgxpool.Pool {
 		t.Fatalf("failed to set search path: %v", err)
 	}
 
-	// Enable uuid-ossp extension (built-in) as replacement for pg_uuidv7
-	_, err = conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`)
-	if err != nil {
-		t.Fatalf("failed to create uuid-ossp extension: %v", err)
-	}
-
 	schemaBytes, err := loadSchema(through)
 	if err != nil {
 		t.Fatalf("failed to load schema: %v", err)
 	}
 
-	schema := adaptSchemaForTests(schemaBytes)
+	schema := string(schemaBytes)
 
 	_, err = conn.Exec(ctx, schema)
 	if err != nil {
@@ -229,7 +223,7 @@ func ApplyMigrationDown(t *testing.T, pool *pgxpool.Pool, prefix string) {
 			if err != nil {
 				t.Fatalf("read %s: %v", f, err)
 			}
-			if _, err := pool.Exec(context.Background(), adaptSchemaForTests([]byte(down))); err != nil {
+			if _, err := pool.Exec(context.Background(), down); err != nil {
 				t.Fatalf("apply down %s: %v", f, err)
 			}
 			return
@@ -261,13 +255,6 @@ func upSection(f string) (string, error) {
 		up = up[:idx]
 	}
 	return up, nil
-}
-
-func adaptSchemaForTests(schema []byte) string {
-	s := string(schema)
-	s = strings.ReplaceAll(s, `CREATE EXTENSION IF NOT EXISTS pg_uuidv7`, `CREATE EXTENSION IF NOT EXISTS "uuid-ossp"`)
-	s = strings.ReplaceAll(s, `uuid_generate_v7()`, `uuid_generate_v4()`)
-	return s
 }
 
 func StrPtr(s string) *string {
