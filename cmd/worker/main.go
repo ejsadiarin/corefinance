@@ -10,6 +10,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// The zone database built in: the image has none (chainguard/static
+	// dropped it), and without it every owner's zone reads as UTC.
+	_ "time/tzdata"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
