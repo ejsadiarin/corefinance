@@ -326,7 +326,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		// Due today and not written yet: the worker will still write it.
 		seedRule(t, ctx, pool, userID, "income", "daily", "2026-11-18", "100", true, nil, &salaryID, ptrDate("2026-11-17"))
 
-		budget, err := svc.PeriodBudget(ctx, userID, "day", "2026-11-18")
+		budget, err := svc.PeriodBudget(ctx, userID, "day", "2026-11-18", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "day", budget.Period)
 		assert.Equal(t, "2026-11-18", budget.StartDate)
@@ -361,7 +361,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "110", "2026-11-12", "posted")
 		seedExpense(t, ctx, pool, userID, "130", "2026-11-13", "posted")
 
-		budget, err := svc.PeriodBudget(ctx, userID, "week", "2026-11-18")
+		budget, err := svc.PeriodBudget(ctx, userID, "week", "2026-11-18", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-11-16", budget.StartDate)
 		assert.Equal(t, "2026-11-22", budget.EndDate)
@@ -385,7 +385,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "999", "2026-11-17", "skipped")
 		seedExpense(t, ctx, pool, userID, "50", "2026-11-16", "posted")
 
-		budget, err := svc.PeriodBudget(ctx, userID, "day", "2026-11-17")
+		budget, err := svc.PeriodBudget(ctx, userID, "day", "2026-11-17", time.Monday)
 		require.NoError(t, err)
 		assert.True(t, decimal.NewFromInt(1500).Equal(budget.Funded), budget.Funded.String())
 		assert.True(t, decimal.NewFromInt(200).Equal(budget.Spent), budget.Spent.String())
@@ -412,7 +412,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		seedRule(t, ctx, pool, userID, "income", "daily", "2026-11-20", "10", true, nil, &salaryID, nil)
 		seedRule(t, ctx, pool, userID, "expense", "daily", "2026-11-20", "5", true, nil, nil, nil)
 
-		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-12-01")
+		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-12-01", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-12-01", budget.StartDate)
 		assert.Equal(t, "2026-12-31", budget.EndDate)
@@ -469,7 +469,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "200", "2026-01-15", "posted")
 		seedExpense(t, ctx, pool, userID, "300", "2026-01-20", "posted")
 
-		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-02-15")
+		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-02-15", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-02-01", budget.StartDate)
 		assert.Equal(t, "2026-02-28", budget.EndDate)
@@ -490,26 +490,26 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		svc.now = func() time.Time { return time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC) }
 		userID := uuid.New()
 
-		today, err := svc.PeriodBudget(ctx, userID, "day", "")
+		today, err := svc.PeriodBudget(ctx, userID, "day", "", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-11-18", today.StartDate)
 		assert.Equal(t, "2026-11-18", today.EndDate)
 
-		week, err := svc.PeriodBudget(ctx, userID, "week", "2026-12-31")
+		week, err := svc.PeriodBudget(ctx, userID, "week", "2026-12-31", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-12-28", week.StartDate)
 		assert.Equal(t, "2027-01-03", week.EndDate)
 		assert.Equal(t, "2026-12-21", week.PreviousPeriodStart)
 		assert.Equal(t, "2026-12-27", week.PreviousPeriodEnd)
 
-		february, err := svc.PeriodBudget(ctx, userID, "month", "2026-02-10")
+		february, err := svc.PeriodBudget(ctx, userID, "month", "2026-02-10", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-02-01", february.StartDate)
 		assert.Equal(t, "2026-02-28", february.EndDate)
 		assert.Equal(t, "2026-01-01", february.PreviousPeriodStart)
 		assert.Equal(t, "2026-01-31", february.PreviousPeriodEnd)
 
-		leap, err := svc.PeriodBudget(ctx, userID, "month", "2028-02-10")
+		leap, err := svc.PeriodBudget(ctx, userID, "month", "2028-02-10", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2028-02-29", leap.EndDate)
 	})
@@ -527,7 +527,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		// Owed past expenses are not bills still due.
 		seedRule(t, ctx, pool, userID, "expense", "daily", "2026-03-01", "5", true, nil, nil, ptrDate("2026-03-10"))
 
-		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-03-05")
+		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-03-05", time.Monday)
 		require.NoError(t, err)
 		assert.True(t, decimal.NewFromInt(210).Equal(budget.ProjectedIncome), budget.ProjectedIncome.String())
 		assert.True(t, decimal.NewFromInt(210).Equal(budget.Funded), budget.Funded.String())
@@ -543,7 +543,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "200", "2026-11-18", "posted")
 		seedExpense(t, ctx, pool, userID, "300", "2026-11-19", "posted")
 
-		day, err := svc.PeriodBudget(ctx, userID, "day", "")
+		day, err := svc.PeriodBudget(ctx, userID, "day", "", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-11-18", day.StartDate)
 		assert.Equal(t, "2026-11-18", day.EndDate)
@@ -551,7 +551,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		assert.True(t, decimal.NewFromInt(200).Equal(day.Spent), day.Spent.String())
 		assert.True(t, decimal.Zero.Equal(day.BillsStillDue), day.BillsStillDue.String())
 
-		week, err := svc.PeriodBudget(ctx, userID, "week", "")
+		week, err := svc.PeriodBudget(ctx, userID, "week", "", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-11-16", week.StartDate)
 		assert.Equal(t, "2026-11-22", week.EndDate)
@@ -563,7 +563,7 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "100", "2026-02-28", "posted")
 		seedExpense(t, ctx, pool, userID, "900", "2026-03-01", "posted")
 
-		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-03-05")
+		budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-03-05", time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "2026-02-01", budget.PreviousPeriodStart)
 		assert.Equal(t, "2026-02-28", budget.PreviousPeriodEnd)
@@ -595,7 +595,7 @@ func TestStatsService_CashFlow_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "777", "2026-11-18", "skipped")
 		seedExpense(t, ctx, pool, userID, "999", "2026-11-19", "posted")
 
-		series, err := svc.CashFlow(ctx, userID, "day", 3)
+		series, err := svc.CashFlow(ctx, userID, "day", 3, time.Monday)
 		require.NoError(t, err)
 		assert.Equal(t, "day", series.Bucket)
 		require.Len(t, series.Buckets, 3)
@@ -619,7 +619,7 @@ func TestStatsService_CashFlow_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "50", "2026-11-17", "posted")
 		seedExpense(t, ctx, pool, userID, "100", "2026-11-18", "posted")
 
-		series, err := svc.CashFlow(ctx, userID, "day", 2)
+		series, err := svc.CashFlow(ctx, userID, "day", 2, time.Monday)
 		require.NoError(t, err)
 		require.Len(t, series.Buckets, 2)
 		assert.Equal(t, "2026-11-17", series.Buckets[0].StartDate)
@@ -637,7 +637,7 @@ func TestStatsService_CashFlow_Integration(t *testing.T) {
 		seedExpense(t, ctx, pool, userID, "10", "2027-01-01", "posted")
 		seedExpense(t, ctx, pool, userID, "999", "2027-01-03", "posted")
 
-		series, err := svc.CashFlow(ctx, userID, "week", 2)
+		series, err := svc.CashFlow(ctx, userID, "week", 2, time.Monday)
 		require.NoError(t, err)
 		require.Len(t, series.Buckets, 2)
 		assert.Equal(t, "2026-12-21", series.Buckets[0].StartDate)
@@ -650,13 +650,34 @@ func TestStatsService_CashFlow_Integration(t *testing.T) {
 		assert.True(t, decimal.NewFromInt(150).Equal(series.Buckets[1].Net), series.Buckets[1].Net.String())
 	})
 
+	t.Run("week buckets start on Sunday when asked", func(t *testing.T) {
+		svc.now = func() time.Time { return time.Date(2027, 1, 3, 12, 0, 0, 0, time.UTC) } // a Sunday
+		userID := uuid.New()
+		seedExpense(t, ctx, pool, userID, "5", "2026-12-26", "posted") // the Saturday before the first week
+		seedExpense(t, ctx, pool, userID, "30", "2026-12-27", "posted")
+		seedExpense(t, ctx, pool, userID, "40", "2027-01-02", "posted")
+		seedIncome(t, ctx, pool, userID, "100", "2027-01-03", "posted")
+
+		series, err := svc.CashFlow(ctx, userID, "week", 2, time.Sunday)
+		require.NoError(t, err)
+		require.Len(t, series.Buckets, 2)
+		assert.Equal(t, "2026-12-27", series.Buckets[0].StartDate)
+		assert.Equal(t, "2027-01-02", series.Buckets[0].EndDate)
+		assert.True(t, decimal.NewFromInt(70).Equal(series.Buckets[0].Spent), series.Buckets[0].Spent.String())
+		assert.True(t, series.Buckets[0].Income.IsZero(), series.Buckets[0].Income.String())
+		assert.Equal(t, "2027-01-03", series.Buckets[1].StartDate)
+		assert.Equal(t, "2027-01-09", series.Buckets[1].EndDate)
+		assert.True(t, decimal.NewFromInt(100).Equal(series.Buckets[1].Income), series.Buckets[1].Income.String())
+		assert.True(t, series.Buckets[1].Spent.IsZero(), series.Buckets[1].Spent.String())
+	})
+
 	t.Run("month buckets fill empty periods with zeros", func(t *testing.T) {
 		svc.now = func() time.Time { return time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC) }
 		userID := uuid.New()
 		seedIncome(t, ctx, pool, userID, "300", "2026-12-15", "posted")
 		seedExpense(t, ctx, pool, userID, "100", "2027-01-01", "posted")
 
-		series, err := svc.CashFlow(ctx, userID, "month", 3)
+		series, err := svc.CashFlow(ctx, userID, "month", 3, time.Monday)
 		require.NoError(t, err)
 		require.Len(t, series.Buckets, 3)
 		assert.Equal(t, "2026-11-01", series.Buckets[0].StartDate)

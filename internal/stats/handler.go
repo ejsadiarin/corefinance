@@ -167,6 +167,11 @@ func (h *Handler) PeriodBudget(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "period must be day, week or month")
 		return
 	}
+	weekStart, err := parseWeekStart(r.URL.Query().Get("week_start"))
+	if err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	anchor := r.URL.Query().Get("date")
 	if anchor != "" {
 		if err := helper.ValidateDate(anchor, "date"); err != nil {
@@ -179,7 +184,7 @@ func (h *Handler) PeriodBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Debug("stats.PeriodBudget: request received", "user_id", userID, "period", period, "date", anchor)
-	budget, err := h.service.PeriodBudget(r.Context(), userID, period, anchor)
+	budget, err := h.service.PeriodBudget(r.Context(), userID, period, anchor, weekStart)
 	if err != nil {
 		slog.Error("stats.PeriodBudget: failed", "error", err, "user_id", userID)
 		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
@@ -200,12 +205,17 @@ func (h *Handler) CashFlow(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, fmt.Sprintf("count must be between 1 and %d", maxCashFlowBuckets))
 		return
 	}
+	weekStart, err := parseWeekStart(r.URL.Query().Get("week_start"))
+	if err != nil {
+		helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	userID, ok := helper.ResolveTargetUser(w, r)
 	if !ok {
 		return
 	}
 	slog.Debug("stats.CashFlow: request received", "user_id", userID, "bucket", bucket, "count", count)
-	series, err := h.service.CashFlow(r.Context(), userID, bucket, count)
+	series, err := h.service.CashFlow(r.Context(), userID, bucket, count, weekStart)
 	if err != nil {
 		slog.Error("stats.CashFlow: failed", "error", err, "user_id", userID)
 		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())

@@ -278,7 +278,9 @@ SELECT
        AND i.date BETWEEN @previous_start::date AND @previous_end::date) AS previous_total_reimbursements;
 
 -- name: ListCashFlowBuckets :many
--- Daily records aggregated into day, week (Monday-start) or month buckets.
+-- Daily records aggregated into day, week or month buckets. date_trunc's
+-- weeks start on Monday; @shift days earlier (1 for Sunday) starts them
+-- there instead, and is 0 for day and month buckets.
 -- Future-dated and skipped records are left out; reimbursements are kept
 -- apart from income so the service can net them out of spent.
 SELECT
@@ -287,7 +289,7 @@ SELECT
     COALESCE(SUM(reimbursements), 0)::numeric AS reimbursements,
     COALESCE(SUM(incomes), 0)::numeric AS incomes
 FROM (
-    SELECT date_trunc(@bucket::text, e.expense_date::timestamp)::date AS bucket_start,
+    SELECT (date_trunc(@bucket::text, (e.expense_date + @shift::int)::timestamp)::date - @shift::int)::date AS bucket_start,
            oc.owner_amount_php AS expenses,
            0::numeric AS reimbursements,
            0::numeric AS incomes
@@ -297,7 +299,7 @@ FROM (
       AND e.status != 'skipped'
       AND e.expense_date BETWEEN @start_date::date AND @today::date
     UNION ALL
-    SELECT date_trunc(@bucket::text, i.date::timestamp)::date AS bucket_start,
+    SELECT (date_trunc(@bucket::text, (i.date + @shift::int)::timestamp)::date - @shift::int)::date AS bucket_start,
            0::numeric AS expenses,
            CASE WHEN i.category_id = @reimbursement_id::uuid
                      AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)

@@ -719,26 +719,26 @@ SELECT
     COALESCE(SUM(reimbursements), 0)::numeric AS reimbursements,
     COALESCE(SUM(incomes), 0)::numeric AS incomes
 FROM (
-    SELECT date_trunc($1::text, e.expense_date::timestamp)::date AS bucket_start,
+    SELECT (date_trunc($1::text, (e.expense_date + $2::int)::timestamp)::date - $2::int)::date AS bucket_start,
            oc.owner_amount_php AS expenses,
            0::numeric AS reimbursements,
            0::numeric AS incomes
     FROM expenses e
     JOIN expense_owner_costs oc ON oc.expense_id = e.id
-    WHERE e.user_id = $2
+    WHERE e.user_id = $3
       AND e.status != 'skipped'
-      AND e.expense_date BETWEEN $3::date AND $4::date
+      AND e.expense_date BETWEEN $4::date AND $5::date
     UNION ALL
-    SELECT date_trunc($1::text, i.date::timestamp)::date AS bucket_start,
+    SELECT (date_trunc($1::text, (i.date + $2::int)::timestamp)::date - $2::int)::date AS bucket_start,
            0::numeric AS expenses,
-           CASE WHEN i.category_id = $5::uuid
+           CASE WHEN i.category_id = $6::uuid
                      AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.income_id = i.id)
                 THEN i.amount_php ELSE 0 END AS reimbursements,
-           CASE WHEN i.category_id IS DISTINCT FROM $5::uuid THEN i.amount_php ELSE 0 END AS incomes
+           CASE WHEN i.category_id IS DISTINCT FROM $6::uuid THEN i.amount_php ELSE 0 END AS incomes
     FROM incomes i
-    WHERE i.user_id = $2
+    WHERE i.user_id = $3
       AND i.status != 'skipped'
-      AND i.date BETWEEN $3::date AND $4::date
+      AND i.date BETWEEN $4::date AND $5::date
 ) daily
 GROUP BY bucket_start
 ORDER BY bucket_start
@@ -746,6 +746,7 @@ ORDER BY bucket_start
 
 type ListCashFlowBucketsParams struct {
 	Bucket          string      `db:"bucket" json:"bucket"`
+	Shift           int32       `db:"shift" json:"shift"`
 	UserID          uuid.UUID   `db:"user_id" json:"user_id"`
 	StartDate       pgtype.Date `db:"start_date" json:"start_date"`
 	Today           pgtype.Date `db:"today" json:"today"`
@@ -759,12 +760,15 @@ type ListCashFlowBucketsRow struct {
 	Incomes        decimal.Decimal `db:"incomes" json:"incomes"`
 }
 
-// Daily records aggregated into day, week (Monday-start) or month buckets.
+// Daily records aggregated into day, week or month buckets. date_trunc's
+// weeks start on Monday; @shift days earlier (1 for Sunday) starts them
+// there instead, and is 0 for day and month buckets.
 // Future-dated and skipped records are left out; reimbursements are kept
 // apart from income so the service can net them out of spent.
 func (q *Queries) ListCashFlowBuckets(ctx context.Context, arg ListCashFlowBucketsParams) ([]ListCashFlowBucketsRow, error) {
 	rows, err := q.db.Query(ctx, listCashFlowBuckets,
 		arg.Bucket,
+		arg.Shift,
 		arg.UserID,
 		arg.StartDate,
 		arg.Today,

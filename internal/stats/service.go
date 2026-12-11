@@ -217,7 +217,7 @@ func (s *Service) CurrentTotalMoney(ctx context.Context, userID uuid.UUID) (Curr
 	}, nil
 }
 
-func (s *Service) PeriodBudget(ctx context.Context, userID uuid.UUID, kind, anchor string) (PeriodBudget, error) {
+func (s *Service) PeriodBudget(ctx context.Context, userID uuid.UUID, kind, anchor string, weekStart time.Weekday) (PeriodBudget, error) {
 	slog.Debug("stats.Service.PeriodBudget", "user_id", userID, "period", kind, "anchor", anchor)
 	loc, err := ownerZone(ctx, s.queries, userID)
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *Service) PeriodBudget(ctx context.Context, userID uuid.UUID, kind, anch
 			return PeriodBudget{}, fmt.Errorf("date must be YYYY-MM-DD")
 		}
 	}
-	period, previous, err := periodRanges(kind, anchorDate)
+	period, previous, err := periodRanges(kind, anchorDate, weekStart)
 	if err != nil {
 		return PeriodBudget{}, err
 	}
@@ -311,7 +311,7 @@ func (s *Service) PeriodBudget(ctx context.Context, userID uuid.UUID, kind, anch
 // maxCashFlowBuckets bounds one series so the read stays cheap.
 const maxCashFlowBuckets = 366
 
-func (s *Service) CashFlow(ctx context.Context, userID uuid.UUID, kind string, count int) (CashFlowSeries, error) {
+func (s *Service) CashFlow(ctx context.Context, userID uuid.UUID, kind string, count int, weekStart time.Weekday) (CashFlowSeries, error) {
 	slog.Debug("stats.Service.CashFlow", "user_id", userID, "bucket", kind, "count", count)
 	if count < 1 || count > maxCashFlowBuckets {
 		return CashFlowSeries{}, fmt.Errorf("count must be between 1 and %d", maxCashFlowBuckets)
@@ -322,14 +322,14 @@ func (s *Service) CashFlow(ctx context.Context, userID uuid.UUID, kind string, c
 	}
 	today := materialize.DateIn(s.now(), loc)
 
-	current, _, err := periodRanges(kind, today)
+	current, _, err := periodRanges(kind, today, weekStart)
 	if err != nil {
 		return CashFlowSeries{}, err
 	}
 	ranges := make([]dateRange, count)
 	ranges[count-1] = current
 	for i := count - 2; i >= 0; i-- {
-		ranges[i], _, err = periodRanges(kind, ranges[i+1].start.AddDate(0, 0, -1))
+		ranges[i], _, err = periodRanges(kind, ranges[i+1].start.AddDate(0, 0, -1), weekStart)
 		if err != nil {
 			return CashFlowSeries{}, err
 		}
@@ -337,6 +337,7 @@ func (s *Service) CashFlow(ctx context.Context, userID uuid.UUID, kind string, c
 
 	rows, err := s.queries.ListCashFlowBuckets(ctx, db.ListCashFlowBucketsParams{
 		Bucket:          kind,
+		Shift:           weekShift(kind, weekStart),
 		UserID:          userID,
 		StartDate:       pgDate(ranges[0].start),
 		Today:           pgDate(today),

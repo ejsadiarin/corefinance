@@ -19,6 +19,7 @@ func TestCashFlowHandler_RejectsBadInput(t *testing.T) {
 		{"missing count", "/cash-flow?bucket=day"},
 		{"zero count", "/cash-flow?bucket=day&count=0"},
 		{"count over the bound", "/cash-flow?bucket=day&count=367"},
+		{"unknown week start", "/cash-flow?bucket=week&count=2&week_start=friday"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -37,6 +38,7 @@ func TestPeriodBudgetHandler_RejectsBadInput(t *testing.T) {
 		{"missing period", "/period-budget"},
 		{"unknown period", "/period-budget?period=year"},
 		{"bad date", "/period-budget?period=day&date=2026-13-01"},
+		{"unknown week start", "/period-budget?period=week&week_start=friday"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()

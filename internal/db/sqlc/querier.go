@@ -122,7 +122,9 @@ type Querier interface {
 	// is another account's: a row the owner already has is skipped (ON CONFLICT
 	// DO NOTHING).
 	ListAllRulesByUser(ctx context.Context, userID uuid.UUID) ([]Rule, error)
-	// Daily records aggregated into day, week (Monday-start) or month buckets.
+	// Daily records aggregated into day, week or month buckets. date_trunc's
+	// weeks start on Monday; @shift days earlier (1 for Sunday) starts them
+	// there instead, and is 0 for day and month buckets.
 	// Future-dated and skipped records are left out; reimbursements are kept
 	// apart from income so the service can net them out of spent.
 	ListCashFlowBuckets(ctx context.Context, arg ListCashFlowBucketsParams) ([]ListCashFlowBucketsRow, error)

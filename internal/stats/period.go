@@ -22,9 +22,31 @@ func validPeriodKind(kind string) bool {
 	return false
 }
 
-// periodRanges is the day, week (Monday to Sunday) or month containing
-// anchor and the period immediately before it.
-func periodRanges(kind string, anchor time.Time) (current, previous dateRange, err error) {
+// parseWeekStart reads a request's week_start: "sunday", or "monday",
+// which is also what leaving it out means.
+func parseWeekStart(s string) (time.Weekday, error) {
+	switch s {
+	case "", "monday":
+		return time.Monday, nil
+	case "sunday":
+		return time.Sunday, nil
+	}
+	return 0, fmt.Errorf("week_start must be sunday or monday")
+}
+
+// weekShift is how many days a week of weekStart begins before Monday:
+// the shift that lets date_trunc, whose weeks start on Monday, bucket
+// another start's weeks. Only a week bucket is shifted.
+func weekShift(kind string, weekStart time.Weekday) int32 {
+	if kind == "week" && weekStart == time.Sunday {
+		return 1
+	}
+	return 0
+}
+
+// periodRanges is the day, week (from weekStart, Monday or Sunday) or
+// month containing anchor and the period immediately before it.
+func periodRanges(kind string, anchor time.Time, weekStart time.Weekday) (current, previous dateRange, err error) {
 	anchor = dateOnly(anchor)
 	switch kind {
 	case "day":
@@ -32,7 +54,7 @@ func periodRanges(kind string, anchor time.Time) (current, previous dateRange, e
 		return dateRange{start: anchor, end: anchor},
 			dateRange{start: previousDay, end: previousDay}, nil
 	case "week":
-		offset := (int(anchor.Weekday()) + 6) % 7 // Monday is 0
+		offset := (int(anchor.Weekday()) - int(weekStart) + 7) % 7 // weekStart is 0
 		start := anchor.AddDate(0, 0, -offset)
 		return dateRange{start: start, end: start.AddDate(0, 0, 6)},
 			dateRange{start: start.AddDate(0, 0, -7), end: start.AddDate(0, 0, -1)}, nil

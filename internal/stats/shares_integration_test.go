@@ -110,13 +110,13 @@ func TestStatsService_Shares_Integration(t *testing.T) {
 
 	// The November period counts the reimbursement against the November bill,
 	// though the income is dated December.
-	budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-11-15")
+	budget, err := svc.PeriodBudget(ctx, userID, "month", "2026-11-15", time.Monday)
 	require.NoError(t, err)
 	assert.True(t, decimalEqual("500", budget.Spent), budget.Spent.String())
 
 	// Cash flow keeps the correction in November's bucket; the reimbursement's
 	// own December date never becomes a spending bucket.
-	flow, err := svc.CashFlow(ctx, userID, "month", 2)
+	flow, err := svc.CashFlow(ctx, userID, "month", 2, time.Monday)
 	require.NoError(t, err)
 	assert.Equal(t, "2026-10-01", flow.Buckets[0].StartDate)
 	assert.True(t, decimalEqual("0", flow.Buckets[0].Spent), flow.Buckets[0].Spent.String())
