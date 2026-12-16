@@ -57,7 +57,7 @@ A budget record the owner has marked as not happening. It is kept, but it no lon
 _Avoid_: deleted, cancelled, voided
 
 **Period budget**:
-The budget for the day, week or month containing a date, read in the owner's timezone. Weeks run Monday to Sunday. It is funded by the period's income, spends through today, and sets aside bills still due.
+The budget for the day, week or month containing a date, read in the owner's timezone. Weeks run Monday to Sunday, or Sunday to Saturday when the reader asks for it. It is funded by the period's income, spends through today, and sets aside bills still due.
 _Avoid_: monthly budget, allocation, spending limit
 
 **Funded**:

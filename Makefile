@@ -9,15 +9,15 @@
 # - goose: go install github.com/pressly/goose/v3/cmd/goose@latest
 #
 # Environment Variables:
-# - DATABASE_URL (required): PostgreSQL connection string (runtime, app role, pooler endpoint)
+# - DATABASE_URL (required): PostgreSQL connection string (runtime, app role)
 # - MIGRATION_URL (optional, defaults to DATABASE_URL): connection string for
-#   goose migrations — must be the schema OWNER over the direct (non-pooler)
-#   endpoint, with search_path set via the options form, e.g.:
-#   postgresql://neondb_owner:...@<direct-host>/coredb?sslmode=require&channel_binding=require&options=-c%20search_path%3Dcorefinance
+#   goose migrations — must be the schema OWNER, straight to Postgres
+#   (no pooler), with search_path set via the options form, e.g.:
+#   postgresql://neondb_owner:...@coredb:5433/coredb?options=-c%20search_path%3Dcorefinance&sslmode=disable
 #   NOTE: a bare &search_path=... param does NOT work — libpq rejects unknown
 #   URI params, so the session silently lands in public (goose then reads
 #   public.goose_db_version). The options form is executed by the server at
-#   session start. Pooler endpoints drop options, hence direct host required.
+#   session start. Poolers drop options, hence no pooler here.
 # - PORT (optional, default 6969): Server port
 # - ENV (optional, default development): Environment
 # ==============================================================================
@@ -44,8 +44,8 @@ PORT ?= 6969
 # NOTE: change migrations dir as needed
 GOOSE_DRIVER=postgres
 GOOSE_MIGRATION_DIR=./internal/db/migrations
-# Migrations run as the schema OWNER on the direct endpoint (goose takes
-# session-level locks; Neon pooler/PgBouncer transaction mode breaks that
+# Migrations run as the schema OWNER, straight to Postgres (goose takes
+# session-level locks; PgBouncer transaction mode breaks that
 # and some DDL, and poolers drop the options param). Falls back to
 # DATABASE_URL if not set. CI (prod) and local CLI (dev) both invoke the
 # goose CLI directly through the migrate-* targets below.

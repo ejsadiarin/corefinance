@@ -3,8 +3,7 @@
 -- ==============================================================================
 --
 -- Creates the runtime role and its grants. Run ONCE per environment
--- (dev / staging / prod, Neon branches inherit project roles) as
--- neondb_owner over the DIRECT (non-pooler) endpoint:
+-- as neondb_owner, straight to Postgres (no pooler):
 --
 --   psql "$MIGRATION_URL" -f internal/db/bootstrap.sql
 --
@@ -17,9 +16,9 @@
 --     platform owner) vs. migrations (schema objects, run every deploy).
 --
 -- Steady state after bootstrap:
---   - MIGRATION_URL = direct host, neondb_owner, options=-c search_path=...
+--   - MIGRATION_URL = no pooler, neondb_owner, options=-c search_path=...
 --     (goose CLI only: CI in prod, manual in dev)
---   - DATABASE_URL  = -pooler host, corefinance_role, no URL params
+--   - DATABASE_URL  = corefinance_role, through a pooler or not, no search_path
 --     (search_path comes from the ALTER ROLE ... SET below, which is the
 --     only scoping mechanism that survives PgBouncer transaction pooling:
 --     the pooler strips per-connection `options`, but role-level defaults

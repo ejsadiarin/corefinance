@@ -29,7 +29,7 @@ func (s *Server) RegisterRoutes() http.Handler {
 	r.Get("/", s.HelloWorldHandler)
 
 	// Liveness and readiness, outside the verifier. Monitors poll /health,
-	// which must never touch the database (a ping wakes Neon); /ready is for
+	// which must never touch the database (coregateway ADR-0007); /ready is for
 	// on-demand and orchestrator readiness checks.
 	r.Get("/health", s.healthHandler)
 	r.Get("/ready", s.readyHandler)

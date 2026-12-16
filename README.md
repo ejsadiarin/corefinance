@@ -1,11 +1,16 @@
 # CoreFinance
 
-Financial management microservice for Core. Handles expenses, incomes, categories, tags, recurring rules, and analytics.
+Financial management microservice for Core. Handles expenses (and the shares
+others owe on them), incomes, fixed categories, tags, recurring rules, amounts
+in other currencies, and analytics. Vocabulary: `CONTEXT.md`; decisions:
+`docs/adr/`.
 
 It runs behind [coregateway](https://github.com/ejsadiarin/coregateway/blob/main/README.md), which signs every request it
 forwards; corefinance never sees a client directly. Two programs ship from
 this repo: the API (`cmd/api`, port 6969) and the worker (`cmd/worker`),
-which writes rule entries as they fall due (ADR-0001).
+which writes rule entries as they fall due (ADR-0001). The dashboard's
+**Budget** section (`web/` in coregateway) is its UI, and AI agents can read it
+through [coremcp](https://github.com/ejsadiarin/coregateway/blob/main/docs/coremcp.md).
 
 ## Quick start
 
@@ -37,18 +42,37 @@ below), not to replace the container.
 
 ## Production prerequisites
 
-- **Database:** the `corefinance` schema and `corefinance_role` in Neon's
-  `coredb`, created once with `internal/db/bootstrap.sql`, then the
-  migrations. The steps, including the order relative to the gateway, are
-  in coregateway's [Setting up Neon](https://github.com/ejsadiarin/coregateway/blob/main/README.md#setting-up-neon).
+- **Database:** the `corefinance` schema and `corefinance_role`, created once
+  with `internal/db/bootstrap.sql`, then the migrations. The steps, including
+  the order relative to the gateway (which goes first), are in coregateway's
+  [Setting up the database](https://github.com/ejsadiarin/coregateway/blob/main/README.md#setting-up-the-database).
 - **The gateway:** running and reachable at `JWT_JWKS_URL`. corefinance
   refuses to start without its signing keys.
-- **`.env`:** copy `.env.example`; `DATABASE_URL` (pooled host,
-  `corefinance_role`), `MIGRATION_URL` (direct host, `neondb_owner`) and
-  `JWT_JWKS_URL` are required.
+- **`.env`:** copy `.env.example`; `DATABASE_URL` (as `corefinance_role`),
+  `MIGRATION_URL` (as the owner) and `JWT_JWKS_URL` are required.
+- **Outbound internet** to the exchange-rate provider (`RATE_URL`), for records
+  that aren't in PHP. Without it, saving one answers 502 (ADR-0003).
 - **Two images:** `Dockerfile.corefinance-api` and
   `Dockerfile.corefinance-cron-worker`. Run `make migrate-up` before
-  deploying a new image; nothing migrates at start.
+  deploying a new image; nothing migrates at start. Run one worker: on Compose
+  it stays up, on k3s it is a CronJob with `--once`
+  ([the k3s guide](https://github.com/ejsadiarin/coregateway/blob/main/docs/deploy/homelab-k3s.md) section 15.4).
+
+The database is Postgres 18, in coregateway's own stack (`coredb`, port 5433;
+on Neon until 2026-11-30, which is where the owner role's name,
+`neondb_owner`, comes from). In `.env`:
+
+```sh
+DATABASE_URL=postgresql://corefinance_role:<password>@coredb:5433/coredb?sslmode=disable
+MIGRATION_URL=postgresql://neondb_owner:<password>@coredb:5433/coredb?options=-c%20search_path%3Dcorefinance&sslmode=disable
+```
+
+`coredb` resolves inside the Compose network, and on the host with
+`127.0.0.1 coredb` in `/etc/hosts`. On k3s, `DATABASE_URL` goes through the
+pooler and `MIGRATION_URL` straight to the primary: [the k3s guide](https://github.com/ejsadiarin/coregateway/blob/main/docs/deploy/homelab-k3s.md) section 15.2.
+
+The worker sleeps until the next rule falls due, at most 6 hours (15 minutes
+after a failed pass). Saving a rule fills its due entries at once, in the API.
 
 No other accounts are needed. The user's timezone comes from the gateway's
 token (coregateway ADR-0005).
@@ -56,13 +80,19 @@ token (coregateway ADR-0005).
 ## Project Structure
 
 ```
-cmd/api/main.go              — entrypoint
-internal/server/              — HTTP server, routes, handlers (remaining/export/import)
-internal/expense/             — expense CRUD, search, skip
+cmd/api/main.go              — the API
+cmd/worker/main.go           — the worker
+internal/server/              — HTTP server, routes
+internal/expense/             — expense CRUD, search, skip, shares (ADR-0005)
 internal/income/              — income CRUD, skip, occurrences
 internal/category/            — the fixed expense/income category lists (ADR-0002)
 internal/tag/                 — tags + tag associations
 internal/recurring/           — recurring expense/income rules
+internal/materialize/         — the one pass that writes rule entries (ADR-0001)
+internal/ruleentry/           — the entries rules created, for review
+internal/budget/              — remaining, priority groups, export and import
+internal/occurred/            — the optional time a record happened
+internal/fieldedits/          — an edit time per field, for offline writes (ADR-0004)
 internal/stats/               — analytics (summary, trends, 50/30/20, velocity)
 internal/rates/               — fixed exchange rates (frankfurter.dev/ECB, ADR-0003)
 internal/helper/              — shared utilities
@@ -77,16 +107,15 @@ internal/db/bootstrap.sql     — one-time role/grants bootstrap (not a migratio
 
 | Variable | Description |
 |---|---|
-| `DATABASE_URL` | Runtime connection: pooled host, `corefinance_role`, no `search_path` |
-| `MIGRATION_URL` | Migrations only: direct host, `neondb_owner`, `options=-c search_path=corefinance` |
+| `DATABASE_URL` | Runtime connection, as `corefinance_role`. No `search_path`: the role has its own |
+| `MIGRATION_URL` | Migrations only, as the owner `neondb_owner`, with `options=-c search_path=corefinance`. Never through a transaction-mode pooler |
 | `PORT` | Server port (default: `6969`) |
-| `ENV` | `development` for debug logs, anything else for production |
+| `ENV` | `development` (the default) for debug logs as text, anything else for JSON at info level |
 | `DB_HOST` | PostgreSQL host (the `DB_*` variables are used only when `DATABASE_URL` is empty) |
 | `DB_PORT` | PostgreSQL port |
 | `DB_DATABASE` | Database name |
 | `DB_USERNAME` | Database user |
 | `DB_PASSWORD` | Database password |
-| `DB_SCHEMA` | Schema name (default: `corefinance`) |
 | `JWT_ISSUER` | Expected internal JWT issuer (default: `https://gateway.internal`) |
 | `JWT_AUDIENCE` | Expected internal JWT audience (default: `corefinance`) |
 | `JWT_JWKS_URL` | Gateway JWKS URL (default: `https://gateway.internal/.well-known/jwks.json`) |
@@ -94,17 +123,17 @@ internal/db/bootstrap.sql     — one-time role/grants bootstrap (not a migratio
 
 ## API Routes
 
-All routes are prefixed with `/budget`.
+All routes are under `/api/budget`, except the last two.
 
 | Method | Path | Description |
 |---|---|---|
 | | `/expense-categories` | The fixed expense categories (GET only) |
 | | `/income-categories` | The fixed income categories (GET only) |
-| | `/tags/*` | Tag CRUD + tag associations for expenses/incomes |
-| | `/expenses/*` | Expense CRUD, search, skip, check-skipped, tag management; `GET /expenses?ids=a,b,c` fetches up to 100 of yours by id, leaving out ids that don't exist or aren't yours; `PUT /expenses/{id}/shares/{share_id}/paid` marks a share paid or unpaid |
+| | `/tags/*` | Tag CRUD; `GET /tags/links` lists which records carry which tags. A name is the owner's once: creating one they have answers that tag |
+| | `/expenses/*` | Expense CRUD, search, skip, check-skipped, tag management; `GET /expenses?ids=a,b,c` fetches up to 100 of yours by id, leaving out ids that don't exist or aren't yours; `PUT /expenses/{id}/shares/{share_id}/paid` marks a share paid or unpaid, which creates or deletes its reimbursement income (ADR-0005) |
 | | `/incomes/*` | Income CRUD, skip, check-skipped, occurrences, tag management; `GET /incomes?ids=a,b,c` likewise |
-| | `/recurring-expenses/*` | Recurring expense rule CRUD |
-| | `/recurring-incomes/*` | Recurring income rule CRUD |
+| | `/recurring-expenses/*` | Recurring expense rule CRUD; a list holds active rules only, unless `?include=paused` |
+| | `/recurring-incomes/*` | Recurring income rule CRUD, listed likewise |
 | | `/stats/summary` | Financial summary |
 | | `/stats/trends` | Trend data |
 | | `/stats/category-breakdown` | Breakdown by category |
@@ -113,17 +142,29 @@ All routes are prefixed with `/budget`.
 | | `/velocity` | Average monthly spending |
 | | `/forecast/upcoming` | Upcoming recurring expenses |
 | | `/current-total-money` | Money on hand, committed, average daily spend and runway |
-| | `/period-budget` | Day/week/month budget: funded, spent, bills still due, left, safe to spend per day, previous period |
-| | `/cash-flow` | Last N day/week/month buckets: income, spent and net, ending at today |
+| | `/period-budget` | Day/week/month budget: funded, spent, bills still due, left, safe to spend per day, previous period. `period` is `day`, `week` or `month`; `date` picks another one; `week_start=sunday` starts weeks on Sunday (default Monday) |
+| | `/cash-flow` | Last N day/week/month buckets: income, spent and net, ending at today (`bucket`, `count`, and `week_start` as above) |
 | | `/trends/month-over-month` | Month-over-month comparison |
 | | `/priority-groups` | Reference data (need/want/savings) |
 | | `/rule-entries` | Entries recurring rules created (expenses and incomes), newest-inserted first; filters `rule_id`, `start_date`/`end_date`, `created_since` (RFC 3339), paged with `page`/`page_size` |
 | | `/rule-entries/feed` | "What's new" feed of rule entries: `{entries, next}`; pass `next` back as `after`, with the same filters (`rule_id`, `start_date`/`end_date`): a cursor is only valid with the filters that produced it. Never skips an entry from a pass that commits late (prefer it over `created_since`) |
 | | `/remaining` | Current month budget remaining |
-| | `/export` | Export all budget data as JSON |
-| | `/import` | Import budget data (with ID remapping) |
-| `/` | `/health` | Liveness: `{"status":"up"}`, never touches the database |
+| | `/export` | The budget part of a coregateway export, as JSON (`schemas/budget.v1.json`) |
+| | `/import` | Import a budget part, at most 25 MB; `?dry_run=true` only reports. Your own file keeps its ids, another account's is copied under ids derived for you |
+| | `/health` | Liveness: `{"status":"up"}`, never touches the database |
 | | `/ready` | Readiness: database ping + pool stats; 503 when the ping fails |
+
+## Currencies
+
+Reports are in PHP. A record in another currency keeps its own amount and
+gets a PHP amount at the exchange rate of its date, fixed when it is saved, so
+past totals never move (ADR-0003). Rates come from frankfurter.dev (ECB).
+
+## Offline writes
+
+Creates take the web's own `id`, so a resend answers with the record already
+there, and edits can carry when each field was changed, so the latest edit of
+each field wins (ADR-0004).
 
 ## Timezone
 

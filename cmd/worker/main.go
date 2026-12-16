@@ -129,9 +129,9 @@ func main() {
 // already fills its due entries (the API runs the same pass), so the cap only
 // bounds one case: a rule saved while the worker sleeps whose first future
 // occurrence falls before the planned wake. Rules are daily or longer and
-// entries are dated, so that entry is at most this late on its own day. Each
-// pass wakes Neon, which then stays up about 5 minutes, so a short cap keeps
-// its compute from scaling to zero.
+// entries are dated, so that entry is at most this late on its own day. The
+// cap is long so that a database billed by compute time can scale to zero
+// between passes (coregateway ADR-0007).
 const maxSleep = 6 * time.Hour
 
 // retrySleep is the cap after a failed pass or wake lookup (a database blip),
