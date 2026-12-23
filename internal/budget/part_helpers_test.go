@@ -30,6 +30,9 @@ func clearOwner(t *testing.T, pool *pgxpool.Pool, owner uuid.UUID) {
 		`DELETE FROM incomes WHERE user_id = $1`,
 		`DELETE FROM rules WHERE user_id = $1`,
 		`DELETE FROM tags WHERE user_id = $1`,
+		`DELETE FROM trips WHERE user_id = $1`,
+		`DELETE FROM money_plans WHERE user_id = $1`,
+		`DELETE FROM nudge_dismissals WHERE user_id = $1`,
 	} {
 		_, err := pool.Exec(context.Background(), stmt, owner)
 		require.NoError(t, err)

@@ -24,7 +24,10 @@ WHERE id = ANY(sqlc.arg(income_ids)::uuid[]) AND user_id <> sqlc.arg(user_id)::u
 UNION ALL
 SELECT s.id, 'share'::text FROM expense_shares s
 JOIN expenses e ON e.id = s.expense_id
-WHERE s.id = ANY(sqlc.arg(share_ids)::uuid[]) AND e.user_id <> sqlc.arg(user_id)::uuid;
+WHERE s.id = ANY(sqlc.arg(share_ids)::uuid[]) AND e.user_id <> sqlc.arg(user_id)::uuid
+UNION ALL
+SELECT id, 'trip'::text FROM trips
+WHERE id = ANY(sqlc.arg(trip_ids)::uuid[]) AND user_id <> sqlc.arg(user_id)::uuid;
 
 -- Which of these ids the owner already has, of any kind.
 -- name: ListOwnBudgetIDs :many
@@ -38,7 +41,9 @@ SELECT id FROM incomes WHERE id = ANY(sqlc.arg(ids)::uuid[]) AND user_id = sqlc.
 UNION ALL
 SELECT s.id FROM expense_shares s
 JOIN expenses e ON e.id = s.expense_id
-WHERE s.id = ANY(sqlc.arg(ids)::uuid[]) AND e.user_id = sqlc.arg(user_id)::uuid;
+WHERE s.id = ANY(sqlc.arg(ids)::uuid[]) AND e.user_id = sqlc.arg(user_id)::uuid
+UNION ALL
+SELECT id FROM trips WHERE id = ANY(sqlc.arg(ids)::uuid[]) AND user_id = sqlc.arg(user_id)::uuid;
 
 -- name: ImportTag :execrows
 INSERT INTO tags (id, user_id, name, color, created_at)
@@ -76,4 +81,29 @@ VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.narg(category_id), sqlc.arg(amount
         sqlc.arg(exchange_rate), sqlc.arg(amount_php), sqlc.arg(rate_date), sqlc.arg(description),
         sqlc.narg(notes), sqlc.arg(date), sqlc.arg(priority), sqlc.arg(status),
         sqlc.narg(source_rule_id), sqlc.narg(user_edited_at), sqlc.narg(occurred_at), COALESCE(sqlc.narg(created_at)::timestamptz, now()))
+ON CONFLICT DO NOTHING;
+
+-- name: ListAllTripExpensesByUser :many
+SELECT te.* FROM trip_expenses te JOIN trips t ON t.id = te.trip_id
+WHERE t.user_id = $1
+ORDER BY te.trip_id, te.expense_id;
+
+-- name: ListAllNudgeDismissalsByUser :many
+SELECT * FROM nudge_dismissals WHERE user_id = $1 ORDER BY dismissed_at, key;
+
+-- name: ImportMoneyPlan :execrows
+INSERT INTO money_plans (user_id, savings, investments, everyday_pct, savings_pct, invest_pct, fun_pct)
+VALUES (sqlc.arg(user_id), sqlc.arg(savings), sqlc.arg(investments), sqlc.narg(everyday_pct),
+        sqlc.narg(savings_pct), sqlc.narg(invest_pct), sqlc.narg(fun_pct))
+ON CONFLICT DO NOTHING;
+
+-- name: ImportTrip :execrows
+INSERT INTO trips (id, user_id, name, start_date, end_date, budget, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(name), sqlc.arg(start_date), sqlc.arg(end_date),
+        sqlc.arg(budget), COALESCE(sqlc.narg(created_at)::timestamptz, now()))
+ON CONFLICT DO NOTHING;
+
+-- name: ImportNudgeDismissal :execrows
+INSERT INTO nudge_dismissals (user_id, key, dismissed_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(key), COALESCE(sqlc.narg(dismissed_at)::timestamptz, now()))
 ON CONFLICT DO NOTHING;

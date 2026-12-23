@@ -105,6 +105,24 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 		return nil, err
 	}
 
+	plan, err := s.queries.GetMoneyPlan(ctx, userID)
+	hasPlan := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	trips, err := s.queries.ListTrips(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	tripExpenses, err := s.queries.ListAllTripExpensesByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	nudges, err := s.queries.ListAllNudgeDismissalsByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
 	byExpense := map[uuid.UUID][]uuid.UUID{}
 	for _, et := range expenseTags {
 		byExpense[et.ExpenseID] = append(byExpense[et.ExpenseID], et.TagID)
@@ -140,6 +158,19 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 	for _, i := range incomes {
 		data.Incomes = append(data.Incomes, partIncome(i, systemName(i.CategoryID, category.Incomes), byIncome[i.ID]))
 	}
+	if hasPlan {
+		data.Plan = partPlan(plan)
+	}
+	byTrip := map[uuid.UUID][]PartTripExpense{}
+	for _, te := range tripExpenses {
+		byTrip[te.TripID] = append(byTrip[te.TripID], PartTripExpense{ExpenseID: te.ExpenseID, Included: te.Included})
+	}
+	for _, t := range trips {
+		data.Trips = append(data.Trips, partTrip(t, byTrip[t.ID]))
+	}
+	for _, n := range nudges {
+		data.DismissedNudges = append(data.DismissedNudges, PartNudge{Key: n.Key, DismissedAt: stamp(n.DismissedAt)})
+	}
 
 	slog.Info("budget.Service.Export: completed", "user_id", userID,
 		"expenses", len(data.Expenses), "incomes", len(data.Incomes), "rules", len(data.Rules))
@@ -162,7 +193,8 @@ func (s *Service) Export(ctx context.Context, userID uuid.UUID) (*Part, error) {
 func (s *Service) Import(ctx context.Context, userID uuid.UUID, data *BudgetData, version int, dryRun bool) (*ImportResult, error) {
 	res := &ImportResult{
 		Part: PartName, Format: PartFormat, Version: version, DryRun: dryRun, Status: StatusImported,
-		Counts: map[string]*ImportCount{"tags": {}, "rules": {}, "expenses": {}, "shares": {}, "incomes": {}},
+		Counts: map[string]*ImportCount{"tags": {}, "rules": {}, "expenses": {}, "shares": {}, "incomes": {},
+			"plan": {}, "trips": {}, "dismissed_nudges": {}},
 		Errors: []ImportError{},
 	}
 
@@ -389,7 +421,76 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 			return err
 		}
 	}
+	return importOutlook(ctx, q, userID, data, counts)
+}
+
+// importOutlook adds the money plan, trips and dismissed nudges. A plan the
+// owner already has stays as it is, and so does a trip with what it holds.
+func importOutlook(ctx context.Context, q *db.Queries, userID uuid.UUID, data *BudgetData, counts map[string]*ImportCount) error {
+	if p := data.Plan; p != nil {
+		params := db.ImportMoneyPlanParams{UserID: userID, Savings: p.Savings, Investments: p.Investments}
+		if sp := p.Split; sp != nil {
+			pct := func(v int16) pgtype.Int2 { return pgtype.Int2{Int16: v, Valid: true} }
+			params.EverydayPct, params.SavingsPct, params.InvestPct, params.FunPct = pct(sp.Everyday), pct(sp.Savings), pct(sp.Invest), pct(sp.Fun)
+		}
+		n, err := q.ImportMoneyPlan(ctx, params)
+		if err != nil {
+			return rowFailure("plan", uuid.Nil, err)
+		}
+		count(counts["plan"], n)
+	}
+	for _, t := range data.Trips {
+		start, err := parseDate(t.StartDate)
+		if err != nil || !start.Valid {
+			return fail("trip", t.ID, "start_date is not a date")
+		}
+		end, err := parseDate(t.EndDate)
+		if err != nil || !end.Valid {
+			return fail("trip", t.ID, "end_date is not a date")
+		}
+		n, err := q.ImportTrip(ctx, db.ImportTripParams{ID: t.ID, UserID: userID, Name: strings.TrimSpace(t.Name),
+			StartDate: start, EndDate: end, Budget: t.Budget, CreatedAt: pgStamp(t.CreatedAt)})
+		if err != nil {
+			return rowFailure("trip", t.ID, err)
+		}
+		count(counts["trips"], n)
+		if n == 0 {
+			continue
+		}
+		for _, e := range t.Expenses {
+			// An expense the owner doesn't have adds nothing.
+			if _, err := q.SetTripExpense(ctx, db.SetTripExpenseParams{TripID: t.ID, ExpenseID: e.ExpenseID,
+				UserID: userID, Included: e.Included}); err != nil {
+				return rowFailure("trip", t.ID, err)
+			}
+		}
+	}
+	for _, d := range data.DismissedNudges {
+		if d.Key == "" || len(d.Key) > maxNudgeKey {
+			return fail("dismissed nudge", uuid.Nil, "key is empty or too long")
+		}
+		n, err := q.ImportNudgeDismissal(ctx, db.ImportNudgeDismissalParams{UserID: userID, Key: d.Key, DismissedAt: pgStamp(d.DismissedAt)})
+		if err != nil {
+			return rowFailure("dismissed nudge", uuid.Nil, err)
+		}
+		count(counts["dismissed_nudges"], n)
+	}
 	return nil
+}
+
+// maxNudgeKey is the longest key a dismissal takes, as in outlook.
+const maxNudgeKey = 300
+
+// deriveKey is a nudge's key with every id in it (a salary's income, a
+// trip) given the id its row gets.
+func deriveKey(key string, to func(uuid.UUID) uuid.UUID) string {
+	parts := strings.Split(key, ":")
+	for i, p := range parts {
+		if id, err := uuid.Parse(p); err == nil && len(p) == 36 {
+			parts[i] = to(id).String()
+		}
+	}
+	return strings.Join(parts, ":")
 }
 
 // importShare adds one share to an imported expense and reports whether it
@@ -452,6 +553,11 @@ func checkIDs(data *BudgetData) error {
 			return err
 		}
 	}
+	for _, t := range data.Trips {
+		if err := check("trip", t.ID); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -482,11 +588,14 @@ func adoptIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *Budget
 	for _, i := range data.Incomes {
 		add(i.ID)
 	}
+	for _, t := range data.Trips {
+		add(t.ID)
+	}
 	if len(ids) == 0 {
 		return nil
 	}
 	foreign, err := q.ListForeignBudgetIDs(ctx, db.ListForeignBudgetIDsParams{UserID: userID, TagIds: ids,
-		RuleIds: ids, ExpenseIds: ids, IncomeIds: ids, ShareIds: ids})
+		RuleIds: ids, ExpenseIds: ids, IncomeIds: ids, ShareIds: ids, TripIds: ids})
 	if err != nil {
 		return err
 	}
@@ -533,6 +642,16 @@ func adoptIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *Budget
 		r := &data.Incomes[i]
 		r.ID, r.RuleID, r.Tags = to(r.ID), toOpt(r.RuleID), toAll(r.Tags)
 	}
+	for i := range data.Trips {
+		t := &data.Trips[i]
+		t.ID = to(t.ID)
+		for j := range t.Expenses {
+			t.Expenses[j].ExpenseID = to(t.Expenses[j].ExpenseID)
+		}
+	}
+	for i := range data.DismissedNudges {
+		data.DismissedNudges[i].Key = deriveKey(data.DismissedNudges[i].Key, to)
+	}
 	return nil
 }
 
@@ -549,7 +668,7 @@ func DeriveID(owner, id uuid.UUID) uuid.UUID {
 // adoptIDs only a derived id could be, which no real file reaches.
 func checkForeignIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data *BudgetData) error {
 	p := db.ListForeignBudgetIDsParams{UserID: userID, TagIds: []uuid.UUID{}, RuleIds: []uuid.UUID{},
-		ExpenseIds: []uuid.UUID{}, IncomeIds: []uuid.UUID{}, ShareIds: []uuid.UUID{}}
+		ExpenseIds: []uuid.UUID{}, IncomeIds: []uuid.UUID{}, ShareIds: []uuid.UUID{}, TripIds: []uuid.UUID{}}
 	for _, t := range data.Tags {
 		p.TagIds = append(p.TagIds, t.ID)
 	}
@@ -564,6 +683,9 @@ func checkForeignIDs(ctx context.Context, q *db.Queries, userID uuid.UUID, data 
 	}
 	for _, i := range data.Incomes {
 		p.IncomeIds = append(p.IncomeIds, i.ID)
+	}
+	for _, t := range data.Trips {
+		p.TripIds = append(p.TripIds, t.ID)
 	}
 	rows, err := q.ListForeignBudgetIDs(ctx, p)
 	if err != nil {

@@ -113,20 +113,25 @@ type Querier interface {
 	ImportExpense(ctx context.Context, arg ImportExpenseParams) (int64, error)
 	ImportExpenseShare(ctx context.Context, arg ImportExpenseShareParams) (int64, error)
 	ImportIncome(ctx context.Context, arg ImportIncomeParams) (int64, error)
+	ImportMoneyPlan(ctx context.Context, arg ImportMoneyPlanParams) (int64, error)
+	ImportNudgeDismissal(ctx context.Context, arg ImportNudgeDismissalParams) (int64, error)
 	// next_due_at is left NULL: the worker computes it from materialized_through
 	// on its next pass, as for a rule it has never scheduled (ADR-0001).
 	ImportRule(ctx context.Context, arg ImportRuleParams) (int64, error)
 	ImportTag(ctx context.Context, arg ImportTagParams) (int64, error)
+	ImportTrip(ctx context.Context, arg ImportTripParams) (int64, error)
 	ListAllExpenseSharesByUser(ctx context.Context, userID uuid.UUID) ([]ExpenseShare, error)
 	ListAllExpenseTagsByUser(ctx context.Context, userID uuid.UUID) ([]ExpenseTag, error)
 	ListAllExpensesByUser(ctx context.Context, userID uuid.UUID) ([]Expense, error)
 	ListAllIncomeTagsByUser(ctx context.Context, userID uuid.UUID) ([]IncomeTag, error)
 	ListAllIncomesByUser(ctx context.Context, userID uuid.UUID) ([]Income, error)
+	ListAllNudgeDismissalsByUser(ctx context.Context, userID uuid.UUID) ([]NudgeDismissal, error)
 	// The budget part of an export (coregateway ADR-0008). Import keeps each
 	// record's id, or gives every row one derived from the owner when the file
 	// is another account's: a row the owner already has is skipped (ON CONFLICT
 	// DO NOTHING).
 	ListAllRulesByUser(ctx context.Context, userID uuid.UUID) ([]Rule, error)
+	ListAllTripExpensesByUser(ctx context.Context, userID uuid.UUID) ([]TripExpense, error)
 	// Daily records aggregated into day, week or month buckets. date_trunc's
 	// weeks start on Monday; @shift days earlier (1 for Sunday) starts them
 	// there instead, and is 0 for day and month buckets.

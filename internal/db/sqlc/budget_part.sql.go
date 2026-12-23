@@ -130,6 +130,59 @@ func (q *Queries) ImportIncome(ctx context.Context, arg ImportIncomeParams) (int
 	return result.RowsAffected(), nil
 }
 
+const importMoneyPlan = `-- name: ImportMoneyPlan :execrows
+INSERT INTO money_plans (user_id, savings, investments, everyday_pct, savings_pct, invest_pct, fun_pct)
+VALUES ($1, $2, $3, $4,
+        $5, $6, $7)
+ON CONFLICT DO NOTHING
+`
+
+type ImportMoneyPlanParams struct {
+	UserID      uuid.UUID       `db:"user_id" json:"user_id"`
+	Savings     decimal.Decimal `db:"savings" json:"savings"`
+	Investments decimal.Decimal `db:"investments" json:"investments"`
+	EverydayPct pgtype.Int2     `db:"everyday_pct" json:"everyday_pct"`
+	SavingsPct  pgtype.Int2     `db:"savings_pct" json:"savings_pct"`
+	InvestPct   pgtype.Int2     `db:"invest_pct" json:"invest_pct"`
+	FunPct      pgtype.Int2     `db:"fun_pct" json:"fun_pct"`
+}
+
+func (q *Queries) ImportMoneyPlan(ctx context.Context, arg ImportMoneyPlanParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importMoneyPlan,
+		arg.UserID,
+		arg.Savings,
+		arg.Investments,
+		arg.EverydayPct,
+		arg.SavingsPct,
+		arg.InvestPct,
+		arg.FunPct,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const importNudgeDismissal = `-- name: ImportNudgeDismissal :execrows
+INSERT INTO nudge_dismissals (user_id, key, dismissed_at)
+VALUES ($1, $2, COALESCE($3::timestamptz, now()))
+ON CONFLICT DO NOTHING
+`
+
+type ImportNudgeDismissalParams struct {
+	UserID      uuid.UUID          `db:"user_id" json:"user_id"`
+	Key         string             `db:"key" json:"key"`
+	DismissedAt pgtype.Timestamptz `db:"dismissed_at" json:"dismissed_at"`
+}
+
+func (q *Queries) ImportNudgeDismissal(ctx context.Context, arg ImportNudgeDismissalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importNudgeDismissal, arg.UserID, arg.Key, arg.DismissedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const importRule = `-- name: ImportRule :execrows
 INSERT INTO rules (id, kind, user_id, description, amount, currency, category_id, notes,
                    recurring_type, start_date, end_date, priority, is_active,
@@ -213,6 +266,63 @@ func (q *Queries) ImportTag(ctx context.Context, arg ImportTagParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const importTrip = `-- name: ImportTrip :execrows
+INSERT INTO trips (id, user_id, name, start_date, end_date, budget, created_at)
+VALUES ($1, $2, $3, $4, $5,
+        $6, COALESCE($7::timestamptz, now()))
+ON CONFLICT DO NOTHING
+`
+
+type ImportTripParams struct {
+	ID        uuid.UUID          `db:"id" json:"id"`
+	UserID    uuid.UUID          `db:"user_id" json:"user_id"`
+	Name      string             `db:"name" json:"name"`
+	StartDate pgtype.Date        `db:"start_date" json:"start_date"`
+	EndDate   pgtype.Date        `db:"end_date" json:"end_date"`
+	Budget    decimal.Decimal    `db:"budget" json:"budget"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+func (q *Queries) ImportTrip(ctx context.Context, arg ImportTripParams) (int64, error) {
+	result, err := q.db.Exec(ctx, importTrip,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.StartDate,
+		arg.EndDate,
+		arg.Budget,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listAllNudgeDismissalsByUser = `-- name: ListAllNudgeDismissalsByUser :many
+SELECT user_id, key, dismissed_at FROM nudge_dismissals WHERE user_id = $1 ORDER BY dismissed_at, key
+`
+
+func (q *Queries) ListAllNudgeDismissalsByUser(ctx context.Context, userID uuid.UUID) ([]NudgeDismissal, error) {
+	rows, err := q.db.Query(ctx, listAllNudgeDismissalsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NudgeDismissal{}
+	for rows.Next() {
+		var i NudgeDismissal
+		if err := rows.Scan(&i.UserID, &i.Key, &i.DismissedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllRulesByUser = `-- name: ListAllRulesByUser :many
 
 SELECT id, kind, user_id, description, amount, currency, category_id, notes, recurring_type, start_date, end_date, priority, is_active, materialized_through, created_at, updated_at, next_due_at FROM rules
@@ -262,6 +372,32 @@ func (q *Queries) ListAllRulesByUser(ctx context.Context, userID uuid.UUID) ([]R
 	return items, nil
 }
 
+const listAllTripExpensesByUser = `-- name: ListAllTripExpensesByUser :many
+SELECT te.trip_id, te.expense_id, te.included FROM trip_expenses te JOIN trips t ON t.id = te.trip_id
+WHERE t.user_id = $1
+ORDER BY te.trip_id, te.expense_id
+`
+
+func (q *Queries) ListAllTripExpensesByUser(ctx context.Context, userID uuid.UUID) ([]TripExpense, error) {
+	rows, err := q.db.Query(ctx, listAllTripExpensesByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TripExpense{}
+	for rows.Next() {
+		var i TripExpense
+		if err := rows.Scan(&i.TripID, &i.ExpenseID, &i.Included); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listForeignBudgetIDs = `-- name: ListForeignBudgetIDs :many
 SELECT id, 'tag'::text AS entity FROM tags
 WHERE id = ANY($1::uuid[]) AND user_id <> $2::uuid
@@ -278,6 +414,9 @@ UNION ALL
 SELECT s.id, 'share'::text FROM expense_shares s
 JOIN expenses e ON e.id = s.expense_id
 WHERE s.id = ANY($6::uuid[]) AND e.user_id <> $2::uuid
+UNION ALL
+SELECT id, 'trip'::text FROM trips
+WHERE id = ANY($7::uuid[]) AND user_id <> $2::uuid
 `
 
 type ListForeignBudgetIDsParams struct {
@@ -287,6 +426,7 @@ type ListForeignBudgetIDsParams struct {
 	ExpenseIds []uuid.UUID `db:"expense_ids" json:"expense_ids"`
 	IncomeIds  []uuid.UUID `db:"income_ids" json:"income_ids"`
 	ShareIds   []uuid.UUID `db:"share_ids" json:"share_ids"`
+	TripIds    []uuid.UUID `db:"trip_ids" json:"trip_ids"`
 }
 
 type ListForeignBudgetIDsRow struct {
@@ -303,6 +443,7 @@ func (q *Queries) ListForeignBudgetIDs(ctx context.Context, arg ListForeignBudge
 		arg.ExpenseIds,
 		arg.IncomeIds,
 		arg.ShareIds,
+		arg.TripIds,
 	)
 	if err != nil {
 		return nil, err
@@ -334,6 +475,8 @@ UNION ALL
 SELECT s.id FROM expense_shares s
 JOIN expenses e ON e.id = s.expense_id
 WHERE s.id = ANY($1::uuid[]) AND e.user_id = $2::uuid
+UNION ALL
+SELECT id FROM trips WHERE id = ANY($1::uuid[]) AND user_id = $2::uuid
 `
 
 type ListOwnBudgetIDsParams struct {

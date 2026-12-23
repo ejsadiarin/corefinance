@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/ejsadiarin/corefinance/main/schemas/budget.v1.json",
   "title": "coregateway budget part, version 1",
-  "description": "One owner's budget: tags, recurring rules, expenses and incomes (coregateway ADR-0008). Ids are kept on import; a record the importing owner already has is skipped.",
+  "description": "One owner's budget: tags, recurring rules, expenses, incomes, money plan and trips (coregateway ADR-0008). Ids are kept on import; a record the importing owner already has is skipped.",
   "type": "object",
   "required": ["format", "version", "exported_at", "data"],
   "properties": {
@@ -22,7 +22,10 @@
         "tags": { "type": "array", "items": { "$ref": "#/$defs/tag" } },
         "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
         "expenses": { "type": "array", "items": { "$ref": "#/$defs/expense" } },
-        "incomes": { "type": "array", "items": { "$ref": "#/$defs/income" } }
+        "incomes": { "type": "array", "items": { "$ref": "#/$defs/income" } },
+        "plan": { "$ref": "#/$defs/plan" },
+        "trips": { "type": "array", "items": { "$ref": "#/$defs/trip" } },
+        "dismissed_nudges": { "type": "array", "items": { "$ref": "#/$defs/dismissedNudge" } }
       }
     }
   },
@@ -135,6 +138,64 @@
           "type": ["string", "null"],
           "format": "uuid"
         }
+      }
+    },
+    "plan": {
+      "description": "What the owner set aside, in PHP, and how a salary is split. A null split follows the recommended one.",
+      "type": "object",
+      "required": ["savings", "investments"],
+      "additionalProperties": false,
+      "properties": {
+        "savings": { "$ref": "#/$defs/amount" },
+        "investments": { "$ref": "#/$defs/amount" },
+        "split": {
+          "description": "Percentages that add up to 100.",
+          "type": ["object", "null"],
+          "required": ["everyday", "savings", "invest", "fun"],
+          "additionalProperties": false,
+          "properties": {
+            "everyday": { "$ref": "#/$defs/percent" },
+            "savings": { "$ref": "#/$defs/percent" },
+            "invest": { "$ref": "#/$defs/percent" },
+            "fun": { "$ref": "#/$defs/percent" }
+          }
+        }
+      }
+    },
+    "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "trip": {
+      "description": "A trip and its budget in PHP. It holds the expenses dated within it, recurring ones aside; expenses lists only those put in or left out by hand.",
+      "type": "object",
+      "required": ["id", "name", "start_date", "end_date", "budget"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "start_date": { "$ref": "#/$defs/date" },
+        "end_date": { "$ref": "#/$defs/date" },
+        "budget": { "$ref": "#/$defs/amount" },
+        "expenses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["expense_id", "included"],
+            "additionalProperties": false,
+            "properties": {
+              "expense_id": { "$ref": "#/$defs/id" },
+              "included": { "type": "boolean" }
+            }
+          }
+        },
+        "created_at": { "$ref": "#/$defs/optionalTime" }
+      }
+    },
+    "dismissedNudge": {
+      "type": "object",
+      "required": ["key"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "dismissed_at": { "$ref": "#/$defs/optionalTime" }
       }
     },
     "income": {

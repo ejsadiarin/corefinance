@@ -82,6 +82,7 @@ func TestBudgetPart_ValidatesAgainstItsSchema_Integration(t *testing.T) {
 	svc := NewServiceWithRates(db.New(pool), pool, importRates{})
 	owner := uuid.New()
 	seedBudget(t, pool, owner)
+	seedOutlook(t, pool, owner)
 
 	part, err := svc.Export(context.Background(), owner)
 	require.NoError(t, err)
@@ -315,4 +316,111 @@ func TestBudgetPart_ReadsVersionZeroAndRefusesNewer_Integration(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnreadable)
 	_, _, err = ReadPart([]byte(`{"hello": "world"}`))
 	require.ErrorIs(t, err, ErrUnreadable)
+}
+
+// seedOutlook gives an owner a plan with a split of its own, a trip with
+// one expense put in and one left out, and dismissed nudges.
+func seedOutlook(t *testing.T, pool *pgxpool.Pool, owner uuid.UUID) (trip, income uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		_, err := pool.Exec(ctx, sql, args...)
+		require.NoError(t, err)
+	}
+	trip = uuid.New()
+	require.NoError(t, pool.QueryRow(ctx, `SELECT id FROM incomes WHERE user_id = $1 LIMIT 1`, owner).Scan(&income))
+	exec(`INSERT INTO money_plans VALUES ($1, 6781.05, 500, 40, 30, 10, 20)`, owner)
+	exec(`INSERT INTO trips (id, user_id, name, start_date, end_date, budget) VALUES ($1, $2, 'La Union', '2026-11-23', '2026-11-24', 3000)`, trip, owner)
+	exec(`INSERT INTO trip_expenses SELECT $1, id, description = 'app' FROM expenses
+		WHERE user_id = $2 AND (description = 'app' OR expense_date = '2026-11-23')`, trip, owner)
+	exec(`INSERT INTO nudge_dismissals (user_id, key, dismissed_at) VALUES
+		($1, 'salary:' || $2::text, '2026-11-24T01:00:00Z'), ($1, 'trip-over:' || $3::text, '2026-11-24T02:00:00Z'),
+		($1, 'owed:hannah:2026-11-24', '2026-11-24T03:00:00Z')`, owner, income.String(), trip.String())
+	return trip, income
+}
+
+// The plan, trips and dismissed nudges travel with the budget
+// (coregateway#243): restored with their ids, or copied with their links.
+func TestBudgetPart_CarriesThePlanAndTrips_Integration(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.SetupTestDB(t)
+	svc := NewServiceWithRates(db.New(pool), pool, importRates{})
+	source, target := uuid.New(), uuid.New()
+	seedBudget(t, pool, source)
+	trip, income := seedOutlook(t, pool, source)
+
+	part, err := svc.Export(ctx, source)
+	require.NoError(t, err)
+	require.NotNil(t, part.Data.Plan)
+	assert.Equal(t, "6781.05", part.Data.Plan.Savings.String())
+	assert.Equal(t, &PartSplit{Everyday: 40, Savings: 30, Invest: 10, Fun: 20}, part.Data.Plan.Split)
+	require.Len(t, part.Data.Trips, 1)
+	require.Len(t, part.Data.Trips[0].Expenses, 2)
+	require.Len(t, part.Data.DismissedNudges, 3)
+
+	// Your own file again: nothing new, and what you changed since stays.
+	_, err = pool.Exec(ctx, `UPDATE money_plans SET savings = 9000 WHERE user_id = $1`, source)
+	require.NoError(t, err)
+	data, version := writeAndRead(t, part)
+	res := importOK(t, svc, source, data, version)
+	for entity, c := range res.Counts {
+		assert.Zero(t, c.Created, entity)
+	}
+	var savings decimal.Decimal
+	require.NoError(t, pool.QueryRow(ctx, `SELECT savings FROM money_plans WHERE user_id = $1`, source).Scan(&savings))
+	assert.Equal(t, "9000", savings.String())
+
+	// Another account's: a copy whose links meet the copied rows.
+	data, version = writeAndRead(t, part)
+	res = importOK(t, svc, target, data, version)
+	assert.Equal(t, ImportCount{Created: 1}, *res.Counts["plan"])
+	assert.Equal(t, ImportCount{Created: 1}, *res.Counts["trips"])
+	assert.Equal(t, ImportCount{Created: 3}, *res.Counts["dismissed_nudges"])
+	copied, err := svc.Export(ctx, target)
+	require.NoError(t, err)
+	assert.Equal(t, DeriveID(target, trip), copied.Data.Trips[0].ID)
+	want := map[uuid.UUID]bool{}
+	for _, e := range part.Data.Trips[0].Expenses {
+		want[DeriveID(target, e.ExpenseID)] = e.Included
+	}
+	got := map[uuid.UUID]bool{}
+	for _, e := range copied.Data.Trips[0].Expenses {
+		got[e.ExpenseID] = e.Included
+	}
+	assert.Equal(t, want, got)
+	var keys []string
+	for _, n := range copied.Data.DismissedNudges {
+		keys = append(keys, n.Key)
+	}
+	assert.Equal(t, []string{"salary:" + DeriveID(target, income).String(),
+		"trip-over:" + DeriveID(target, trip).String(), "owed:hannah:2026-11-24"}, keys)
+
+	// Into an empty account whose ids are free: the same data, ids and all.
+	clearOwner(t, pool, source)
+	clearOwner(t, pool, target)
+	data, version = writeAndRead(t, part)
+	importOK(t, svc, source, data, version)
+	again, err := svc.Export(ctx, source)
+	require.NoError(t, err)
+	assert.Equal(t, part.Data.Plan, again.Data.Plan)
+	assert.Equal(t, part.Data.Trips, again.Data.Trips)
+	assert.Equal(t, part.Data.DismissedNudges, again.Data.DismissedNudges)
+}
+
+// A split that doesn't add up, or a trip that ends before it starts, fails
+// the part and writes nothing.
+func TestBudgetPart_RefusesABadPlanOrTrip_Integration(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.SetupTestDB(t)
+	svc := NewServiceWithRates(db.New(pool), pool, importRates{})
+	owner := uuid.New()
+	for name, data := range map[string]*BudgetData{
+		"split": {Plan: &PartPlan{Split: &PartSplit{Everyday: 50, Savings: 50, Invest: 50, Fun: 50}}},
+		"trip":  {Trips: []PartTrip{{ID: uuid.New(), Name: "x", StartDate: "2026-12-19", EndDate: "2026-12-17", Budget: decimal.NewFromInt(1)}}},
+	} {
+		res, err := svc.Import(ctx, owner, data, PartVersion, false)
+		require.NoError(t, err, name)
+		assert.Equal(t, StatusFailed, res.Status, name)
+		assert.Len(t, res.Errors, 1, name)
+	}
 }

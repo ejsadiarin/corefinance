@@ -706,3 +706,23 @@ func (m *MockQuerier) SetTripExpense(context.Context, db.SetTripExpenseParams) (
 func (m *MockQuerier) UpdateTrip(context.Context, db.UpdateTripParams) (out db.Trip, err error) {
 	return
 }
+
+func (m *MockQuerier) ListAllTripExpensesByUser(ctx context.Context, userID uuid.UUID) ([]db.TripExpense, error) {
+	return nil, nil
+}
+
+func (m *MockQuerier) ListAllNudgeDismissalsByUser(ctx context.Context, userID uuid.UUID) ([]db.NudgeDismissal, error) {
+	return nil, nil
+}
+
+func (m *MockQuerier) ImportMoneyPlan(ctx context.Context, arg db.ImportMoneyPlanParams) (int64, error) {
+	return 0, nil
+}
+
+func (m *MockQuerier) ImportTrip(ctx context.Context, arg db.ImportTripParams) (int64, error) {
+	return 0, nil
+}
+
+func (m *MockQuerier) ImportNudgeDismissal(ctx context.Context, arg db.ImportNudgeDismissalParams) (int64, error) {
+	return 0, nil
+}

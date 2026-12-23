@@ -186,8 +186,8 @@ database, so it is tested on made-up histories.
   salary to share out, and shares unpaid for three days.
 
 The plan, trips and dismissals need migration 00024. Without it `/outlook`
-still answers, with no plan, and their writes answer 503. They are not in the
-export yet.
+still answers, with no plan, and their writes answer 503. The export
+carries them, so exporting and importing need it too.
 
 ## Currencies
 

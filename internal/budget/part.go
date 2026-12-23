@@ -50,6 +50,50 @@ type BudgetData struct {
 	Rules    []PartRule    `json:"rules"`
 	Expenses []PartExpense `json:"expenses"`
 	Incomes  []PartIncome  `json:"incomes"`
+	// Added after version 1 shipped (coregateway#243). A file without them
+	// is a version 1 file too.
+	Plan            *PartPlan   `json:"plan,omitempty"`
+	Trips           []PartTrip  `json:"trips,omitempty"`
+	DismissedNudges []PartNudge `json:"dismissed_nudges,omitempty"`
+}
+
+// PartPlan is what the owner set aside and how a salary is split. A null
+// split follows the recommended one.
+type PartPlan struct {
+	Savings     decimal.Decimal `json:"savings"`
+	Investments decimal.Decimal `json:"investments"`
+	Split       *PartSplit      `json:"split"`
+}
+
+// PartSplit is a salary's shares in percent, which add up to 100.
+type PartSplit struct {
+	Everyday int16 `json:"everyday"`
+	Savings  int16 `json:"savings"`
+	Invest   int16 `json:"invest"`
+	Fun      int16 `json:"fun"`
+}
+
+// PartTrip is a trip with its budget in PHP. Expenses holds only those the
+// owner put in or left out by hand; the rest follow from the dates.
+type PartTrip struct {
+	ID        uuid.UUID         `json:"id"`
+	Name      string            `json:"name"`
+	StartDate string            `json:"start_date"`
+	EndDate   string            `json:"end_date"`
+	Budget    decimal.Decimal   `json:"budget"`
+	Expenses  []PartTripExpense `json:"expenses,omitempty"`
+	CreatedAt *time.Time        `json:"created_at,omitempty"`
+}
+
+type PartTripExpense struct {
+	ExpenseID uuid.UUID `json:"expense_id"`
+	Included  bool      `json:"included"`
+}
+
+// PartNudge is a nudge the owner dismissed, so it stays dismissed.
+type PartNudge struct {
+	Key         string     `json:"key"`
+	DismissedAt *time.Time `json:"dismissed_at,omitempty"`
 }
 
 type PartTag struct {
@@ -257,6 +301,19 @@ func partIncome(i db.Income, cat *string, tags []uuid.UUID) PartIncome {
 		Status: i.Status, RuleID: optUUID(i.SourceRuleID), EditedAt: stamp(i.UserEditedAt),
 		Tags: nonNil(tags), CreatedAt: stamp(i.CreatedAt),
 	}}
+}
+
+func partPlan(p db.MoneyPlan) *PartPlan {
+	out := &PartPlan{Savings: p.Savings, Investments: p.Investments}
+	if p.EverydayPct.Valid {
+		out.Split = &PartSplit{Everyday: p.EverydayPct.Int16, Savings: p.SavingsPct.Int16, Invest: p.InvestPct.Int16, Fun: p.FunPct.Int16}
+	}
+	return out
+}
+
+func partTrip(t db.Trip, expenses []PartTripExpense) PartTrip {
+	return PartTrip{ID: t.ID, Name: t.Name, StartDate: date(t.StartDate), EndDate: date(t.EndDate),
+		Budget: t.Budget, Expenses: expenses, CreatedAt: stamp(t.CreatedAt)}
 }
 
 // systemName is the name of the system category with this id, if any.
