@@ -368,6 +368,25 @@ func (s *Service) CashFlow(ctx context.Context, userID uuid.UUID, kind string, c
 	return CashFlowSeries{Bucket: kind, Buckets: buckets}, nil
 }
 
+// Today is the owner's calendar date now, as every read here dates it.
+func (s *Service) Today(ctx context.Context, userID uuid.UUID) (time.Time, error) {
+	loc, err := ownerZone(ctx, s.queries, userID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return dateOnly(materialize.DateIn(s.now(), loc)), nil
+}
+
+// RuleBills sums the expenses recurring rules will still write after today
+// and up to until.
+func (s *Service) RuleBills(ctx context.Context, userID uuid.UUID, today, until time.Time) (decimal.Decimal, error) {
+	_, bills, err := s.projectRuleOccurrences(ctx, userID, dateRange{start: today.AddDate(0, 0, 1), end: until}, today)
+	return bills, err
+}
+
+// ParseWeekStart reads a request's week_start.
+func ParseWeekStart(s string) (time.Weekday, error) { return parseWeekStart(s) }
+
 // ruleEntryKey identifies a rule's entry on one date.
 type ruleEntryKey struct {
 	ruleID uuid.UUID

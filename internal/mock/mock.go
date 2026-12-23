@@ -671,3 +671,38 @@ func (m *MockQuerier) ImportExpenseShare(ctx context.Context, arg db.ImportExpen
 	}
 	return m.ImportExpenseShareFn(ctx, arg)
 }
+
+// The outlook's queries are tested against a real database, never mocked:
+// these only complete the interface.
+func (m *MockQuerier) AddToMoneyPlan(context.Context, db.AddToMoneyPlanParams) (err error) { return }
+func (m *MockQuerier) CreateTrip(context.Context, db.CreateTripParams) (out db.Trip, err error) {
+	return
+}
+func (m *MockQuerier) DeleteTrip(context.Context, db.DeleteTripParams) (out int64, err error) { return }
+func (m *MockQuerier) DismissNudge(context.Context, db.DismissNudgeParams) (out int64, err error) {
+	return
+}
+func (m *MockQuerier) GetMoneyPlan(context.Context, uuid.UUID) (out db.MoneyPlan, err error) { return }
+func (m *MockQuerier) ListNudgeDismissals(context.Context, uuid.UUID) (out []string, err error) {
+	return
+}
+func (m *MockQuerier) ListOutlookExpenses(context.Context, db.ListOutlookExpensesParams) (out []db.ListOutlookExpensesRow, err error) {
+	return
+}
+func (m *MockQuerier) ListOutlookIncomes(context.Context, db.ListOutlookIncomesParams) (out []db.ListOutlookIncomesRow, err error) {
+	return
+}
+func (m *MockQuerier) ListTripExpenses(context.Context, uuid.UUID) (out []db.TripExpense, err error) {
+	return
+}
+func (m *MockQuerier) ListTrips(context.Context, uuid.UUID) (out []db.Trip, err error) { return }
+func (m *MockQuerier) ListUnpaidShares(context.Context, uuid.UUID) (out []db.ListUnpaidSharesRow, err error) {
+	return
+}
+func (m *MockQuerier) SaveMoneyPlan(context.Context, db.SaveMoneyPlanParams) (err error) { return }
+func (m *MockQuerier) SetTripExpense(context.Context, db.SetTripExpenseParams) (out int64, err error) {
+	return
+}
+func (m *MockQuerier) UpdateTrip(context.Context, db.UpdateTripParams) (out db.Trip, err error) {
+	return
+}

@@ -129,6 +129,18 @@ func (s *Server) RegisterRoutes() http.Handler {
 		r.Get("/period-budget", s.StatsHandler.PeriodBudget)
 		r.Get("/cash-flow", s.StatsHandler.CashFlow)
 
+		// The days ahead (coregateway#242)
+		r.Get("/outlook", s.OutlookHandler.Get)
+		r.Put("/plan", s.OutlookHandler.SavePlan)
+		r.Post("/plan/salary", s.OutlookHandler.MoveSalary)
+		r.Post("/nudges/dismiss", s.OutlookHandler.Dismiss)
+		r.Route("/trips", func(r chi.Router) {
+			r.Post("/", s.OutlookHandler.CreateTrip)
+			r.Put("/{id}", s.OutlookHandler.UpdateTrip)
+			r.Delete("/{id}", s.OutlookHandler.DeleteTrip)
+			r.Put("/{id}/expenses/{expense_id}", s.OutlookHandler.SetTripExpense)
+		})
+
 		// trends
 		r.Get("/trends/month-over-month", s.StatsHandler.MonthOverMonthTrends)
 

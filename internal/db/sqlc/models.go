@@ -106,6 +106,23 @@ type IncomeTag struct {
 	TagID    uuid.UUID `db:"tag_id" json:"tag_id"`
 }
 
+type MoneyPlan struct {
+	UserID      uuid.UUID          `db:"user_id" json:"user_id"`
+	Savings     decimal.Decimal    `db:"savings" json:"savings"`
+	Investments decimal.Decimal    `db:"investments" json:"investments"`
+	EverydayPct pgtype.Int2        `db:"everyday_pct" json:"everyday_pct"`
+	SavingsPct  pgtype.Int2        `db:"savings_pct" json:"savings_pct"`
+	InvestPct   pgtype.Int2        `db:"invest_pct" json:"invest_pct"`
+	FunPct      pgtype.Int2        `db:"fun_pct" json:"fun_pct"`
+	UpdatedAt   pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type NudgeDismissal struct {
+	UserID      uuid.UUID          `db:"user_id" json:"user_id"`
+	Key         string             `db:"key" json:"key"`
+	DismissedAt pgtype.Timestamptz `db:"dismissed_at" json:"dismissed_at"`
+}
+
 type Rule struct {
 	ID                  uuid.UUID          `db:"id" json:"id"`
 	Kind                string             `db:"kind" json:"-"`
@@ -137,6 +154,22 @@ type Tag struct {
 type TagMerge struct {
 	ID   uuid.UUID   `db:"id" json:"id"`
 	Keep interface{} `db:"keep" json:"keep"`
+}
+
+type Trip struct {
+	ID        uuid.UUID          `db:"id" json:"id"`
+	UserID    uuid.UUID          `db:"user_id" json:"user_id"`
+	Name      string             `db:"name" json:"name"`
+	StartDate pgtype.Date        `db:"start_date" json:"start_date"`
+	EndDate   pgtype.Date        `db:"end_date" json:"end_date"`
+	Budget    decimal.Decimal    `db:"budget" json:"budget"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type TripExpense struct {
+	TripID    uuid.UUID `db:"trip_id" json:"trip_id"`
+	ExpenseID uuid.UUID `db:"expense_id" json:"expense_id"`
+	Included  bool      `db:"included" json:"included"`
 }
 
 type UserTimezone struct {

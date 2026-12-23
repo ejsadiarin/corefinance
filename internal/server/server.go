@@ -13,6 +13,7 @@ import (
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
 	"github.com/ejsadiarin/corefinance/internal/expense"
 	"github.com/ejsadiarin/corefinance/internal/income"
+	"github.com/ejsadiarin/corefinance/internal/outlook"
 	"github.com/ejsadiarin/corefinance/internal/rates"
 	"github.com/ejsadiarin/corefinance/internal/recurring"
 	"github.com/ejsadiarin/corefinance/internal/ruleentry"
@@ -31,6 +32,7 @@ type Server struct {
 	RecurringHandler *recurring.Handler
 	BudgetHandler    *budget.Handler
 	RuleEntryHandler *ruleentry.Handler
+	OutlookHandler   *outlook.Handler
 	Verifier         *auth.Verifier
 	Queries          *db.Queries
 	Pool             *pgxpool.Pool
@@ -56,7 +58,9 @@ func New(port int, pool *pgxpool.Pool, queries *db.Queries, verifier *auth.Verif
 	s.IncomeHandler = income.NewHandler(income.NewServiceWithRates(queries, provider))
 	s.CategoryHandler = category.NewHandler(category.NewService(queries))
 	s.TagHandler = tag.NewHandler(tag.NewService(queries))
-	s.StatsHandler = stats.NewHandler(stats.NewServiceWithRates(queries, provider))
+	statsService := stats.NewServiceWithRates(queries, provider)
+	s.StatsHandler = stats.NewHandler(statsService)
+	s.OutlookHandler = outlook.NewHandler(outlook.NewService(queries, pool, statsService))
 	s.RecurringHandler = recurring.NewHandler(recurring.NewServiceWithPoolAndRates(queries, pool, provider))
 	s.BudgetHandler = budget.NewHandler(budget.NewServiceWithRates(queries, pool, provider))
 	s.RuleEntryHandler = ruleentry.NewHandler(queries)

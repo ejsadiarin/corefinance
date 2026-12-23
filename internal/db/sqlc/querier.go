@@ -15,6 +15,7 @@ import (
 type Querier interface {
 	AddTagToExpense(ctx context.Context, arg AddTagToExpenseParams) error
 	AddTagToIncome(ctx context.Context, arg AddTagToIncomeParams) error
+	AddToMoneyPlan(ctx context.Context, arg AddToMoneyPlanParams) error
 	// The watermark only moves forward: GREATEST ignores a NULL current value.
 	AdvanceRuleWatermark(ctx context.Context, arg AdvanceRuleWatermarkParams) error
 	CheckSkippedExpense(ctx context.Context, arg CheckSkippedExpenseParams) (bool, error)
@@ -46,12 +47,15 @@ type Querier interface {
 	// nothing and returns no row; the caller reads it back scoped to the owner
 	// to tell a resend from another owner's id.
 	CreateTagWithID(ctx context.Context, arg CreateTagWithIDParams) (Tag, error)
+	CreateTrip(ctx context.Context, arg CreateTripParams) (Trip, error)
 	DeleteExpense(ctx context.Context, arg DeleteExpenseParams) error
 	DeleteExpenseShare(ctx context.Context, arg DeleteExpenseShareParams) error
 	DeleteIncome(ctx context.Context, arg DeleteIncomeParams) error
 	DeleteRecurringExpenseRule(ctx context.Context, arg DeleteRecurringExpenseRuleParams) error
 	DeleteRecurringIncomeRule(ctx context.Context, arg DeleteRecurringIncomeRuleParams) error
 	DeleteTag(ctx context.Context, arg DeleteTagParams) error
+	DeleteTrip(ctx context.Context, arg DeleteTripParams) (int64, error)
+	DismissNudge(ctx context.Context, arg DismissNudgeParams) (int64, error)
 	GetCategoryBreakdown(ctx context.Context, arg GetCategoryBreakdownParams) ([]GetCategoryBreakdownRow, error)
 	GetExpense(ctx context.Context, arg GetExpenseParams) (GetExpenseRow, error)
 	GetExpenseShare(ctx context.Context, arg GetExpenseShareParams) (ExpenseShare, error)
@@ -69,6 +73,7 @@ type Querier interface {
 	// timezone; future-dated expenses are committed instead. Net spend is the
 	// trailing 30-day window ending today, reimbursements subtracted.
 	GetMoneyOnHand(ctx context.Context, arg GetMoneyOnHandParams) (GetMoneyOnHandRow, error)
+	GetMoneyPlan(ctx context.Context, userID uuid.UUID) (MoneyPlan, error)
 	GetMonthOverMonthTrends(ctx context.Context, arg GetMonthOverMonthTrendsParams) ([]GetMonthOverMonthTrendsRow, error)
 	// The earliest next occurrence still to come, if any (NULL when none).
 	GetNextWake(ctx context.Context, now pgtype.Timestamptz) (pgtype.Timestamptz, error)
@@ -149,6 +154,14 @@ type Querier interface {
 	// The caller's incomes among the given ids; ids that don't exist or
 	// belong to someone else are simply absent.
 	ListIncomesByIDs(ctx context.Context, arg ListIncomesByIDsParams) ([]ListIncomesByIDsRow, error)
+	ListNudgeDismissals(ctx context.Context, userID uuid.UUID) ([]string, error)
+	// The outlook (coregateway#242): what the budget says about the days ahead.
+	// Every counted expense through until, at the owner's cost, for the daily
+	// series, trips and categories.
+	ListOutlookExpenses(ctx context.Context, arg ListOutlookExpensesParams) ([]ListOutlookExpensesRow, error)
+	// Incomes from a date through until, less the reimbursements that paid a
+	// share: those are in the expense's cost already.
+	ListOutlookIncomes(ctx context.Context, arg ListOutlookIncomesParams) ([]ListOutlookIncomesRow, error)
 	// Which of these ids the owner already has, of any kind.
 	ListOwnBudgetIDs(ctx context.Context, arg ListOwnBudgetIDsParams) ([]uuid.UUID, error)
 	// The paid shares that block deleting or skipping their expense; the error
@@ -177,6 +190,9 @@ type Querier interface {
 	// not write it again. The projection skips these dates.
 	ListRuleEntryDates(ctx context.Context, arg ListRuleEntryDatesParams) ([]ListRuleEntryDatesRow, error)
 	ListTags(ctx context.Context, userID uuid.UUID) ([]Tag, error)
+	ListTripExpenses(ctx context.Context, userID uuid.UUID) ([]TripExpense, error)
+	ListTrips(ctx context.Context, userID uuid.UUID) ([]Trip, error)
+	ListUnpaidShares(ctx context.Context, userID uuid.UUID) ([]ListUnpaidSharesRow, error)
 	ListUserActiveRules(ctx context.Context, userID uuid.UUID) ([]Rule, error)
 	// Next-due scheduling (#16): users with an active rule whose next occurrence
 	// has started, or whose next_due_at hasn't been computed yet.
@@ -202,9 +218,12 @@ type Querier interface {
 	RecordUserTimezone(ctx context.Context, arg RecordUserTimezoneParams) (bool, error)
 	RemoveTagFromExpense(ctx context.Context, arg RemoveTagFromExpenseParams) error
 	RemoveTagFromIncome(ctx context.Context, arg RemoveTagFromIncomeParams) error
+	SaveMoneyPlan(ctx context.Context, arg SaveMoneyPlanParams) error
 	SearchExpenses(ctx context.Context, arg SearchExpensesParams) ([]SearchExpensesRow, error)
 	SetExpenseShareIncome(ctx context.Context, arg SetExpenseShareIncomeParams) (ExpenseShare, error)
 	SetRuleNextDue(ctx context.Context, arg SetRuleNextDueParams) error
+	// Only where the trip and the expense are both the owner's.
+	SetTripExpense(ctx context.Context, arg SetTripExpenseParams) (int64, error)
 	// A status edit made at @edited_at, the service's clock like every other
 	// edit time (ADR-0004).
 	SkipExpense(ctx context.Context, arg SkipExpenseParams) error
@@ -231,6 +250,7 @@ type Querier interface {
 	UpdateRecurringExpenseRule(ctx context.Context, arg UpdateRecurringExpenseRuleParams) (Rule, error)
 	UpdateRecurringIncomeRule(ctx context.Context, arg UpdateRecurringIncomeRuleParams) (Rule, error)
 	UpdateTag(ctx context.Context, arg UpdateTagParams) (Tag, error)
+	UpdateTrip(ctx context.Context, arg UpdateTripParams) (Trip, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -114,6 +114,28 @@ _Avoid_: burn rate, daily burn, spending rate
 Money on hand divided by the average daily spend, in whole days. It is empty when there is no spending to divide by.
 _Avoid_: days left, buffer
 
+### Outlook
+
+**Spendable**:
+Money on hand less what the owner keeps in savings and investments.
+_Avoid_: available balance, disposable
+
+**Usual week**:
+What an ordinary week costs the owner: the median of the last 26 whole weeks, without rule entries and trips.
+_Avoid_: average week, baseline, habit
+
+**Trip**:
+A stretch of dates with a budget of its own. It holds the expenses dated within it, unless the owner says otherwise, and they are no part of the usual week.
+_Avoid_: event, project, envelope
+
+**Split**:
+How a salary is shared out between everyday spending, savings, investing and fun, in percent.
+_Avoid_: allocation, 50/30/20
+
+**Nudge**:
+Something about the owner's money worth doing or knowing now, told once and dismissible. Its key names the occasion.
+_Avoid_: alert, notification, warning
+
 ### Recurring rules
 
 **Recurring rule**:

@@ -144,6 +144,11 @@ All routes are under `/api/budget`, except the last two.
 | | `/current-total-money` | Money on hand, committed, average daily spend and runway |
 | | `/period-budget` | Day/week/month budget: funded, spent, bills still due, left, safe to spend per day, previous period. `period` is `day`, `week` or `month`; `date` picks another one; `week_start=sunday` starts weeks on Sunday (default Monday) |
 | | `/cash-flow` | Last N day/week/month buckets: income, spent and net, ending at today (`bucket`, `count`, and `week_start` as above) |
+| | `/outlook` | The days ahead (GET, `week_start` as above): today's budget from the owner's usual week, a spending forecast, habits, the plan, trips, who owes what, and nudges. See [Outlook](#outlook) |
+| | `/plan` | PUT the savings and investments balances and the salary split (four percentages adding up to 100, or none for the recommended one) |
+| | `/plan/salary` | POST what was moved out of a salary (`income_id`, `savings`, `investments`): adds to the balances, once per salary |
+| | `/trips/*` | POST, PUT and DELETE trips (`name`, `start_date`, `end_date`, `budget`); `PUT /trips/{id}/expenses/{expense_id}` with `included` puts an expense in or leaves it out |
+| | `/nudges/dismiss` | POST a nudge's or person's `key` to dismiss it on every device |
 | | `/trends/month-over-month` | Month-over-month comparison |
 | | `/priority-groups` | Reference data (need/want/savings) |
 | | `/rule-entries` | Entries recurring rules created (expenses and incomes), newest-inserted first; filters `rule_id`, `start_date`/`end_date`, `created_since` (RFC 3339), paged with `page`/`page_size` |
@@ -153,6 +158,36 @@ All routes are under `/api/budget`, except the last two.
 | | `/import` | Import a budget part, at most 25 MB; `?dry_run=true` only reports. Your own file keeps its ids, another account's is copied under ids derived for you |
 | | `/health` | Liveness: `{"status":"up"}`, never touches the database |
 | | `/ready` | Readiness: database ping + pool stats; 503 when the ping fails |
+
+## Outlook
+
+`internal/outlook` turns the history into what can be spent
+(coregateway#242). `compute.go` is all of the arithmetic, with no clock or
+database, so it is tested on made-up histories.
+
+- **Usual week**: the median of the last 26 whole weeks of spending, without
+  recurring rules' entries and trips. A median, because a few big days are
+  most of anyone's spending and an average follows them. Four weeks is the
+  least it needs; before that the money alone sets the budget.
+- **Today's budget**: what is left of the usual week as of this morning, over
+  the days left in it. The week is never more than seven thirtieths of the
+  free money, so it can last 30 days.
+- **Free money**: money on hand, less savings, investments, the next 30 days'
+  bills and what trips still need. Income counts once it has arrived.
+- **Forecast**: how every run of as many days went over the last year; low,
+  mid and high are the 20th, 50th and 80th percentiles.
+- **Trips** hold the expenses dated within them, except recurring ones and
+  those left out by hand, and are kept out of the usual week.
+- **Recommended split** of a salary: 50% everyday, 25% savings, 5% investing,
+  20% fun; once savings cover a typical month, 50/15/15/20.
+- **Nudges** have a key naming the one occasion, so each is told and dismissed
+  once: fast spending (three days above nine in ten such stretches, and half
+  again the usual), a trip near or over its budget, money low or negative, a
+  salary to share out, and shares unpaid for three days.
+
+The plan, trips and dismissals need migration 00024. Without it `/outlook`
+still answers, with no plan, and their writes answer 503. They are not in the
+export yet.
 
 ## Currencies
 
