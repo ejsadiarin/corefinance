@@ -56,7 +56,7 @@ below), not to replace the container.
   `Dockerfile.corefinance-cron-worker`. Run `make migrate-up` before
   deploying a new image; nothing migrates at start. Run one worker: on Compose
   it stays up, on k3s it is a CronJob with `--once`
-  ([the k3s guide](https://github.com/ejsadiarin/coregateway/blob/main/docs/deploy/homelab-k3s.md) section 15.4).
+  ([the k3s guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.4).
 
 The database is Postgres 18, in coregateway's own stack (`coredb`, port 5433;
 on Neon until 2026-11-30, which is where the owner role's name,
@@ -69,7 +69,7 @@ MIGRATION_URL=postgresql://neondb_owner:<password>@coredb:5433/coredb?options=-c
 
 `coredb` resolves inside the Compose network, and on the host with
 `127.0.0.1 coredb` in `/etc/hosts`. On k3s, `DATABASE_URL` goes through the
-pooler and `MIGRATION_URL` straight to the primary: [the k3s guide](https://github.com/ejsadiarin/coregateway/blob/main/docs/deploy/homelab-k3s.md) section 15.2.
+pooler and `MIGRATION_URL` straight to the primary: [the k3s guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.2.
 
 The worker sleeps until the next rule falls due, at most 6 hours (15 minutes
 after a failed pass). Saving a rule fills its due entries at once, in the API.
