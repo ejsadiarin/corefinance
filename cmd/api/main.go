@@ -128,7 +128,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := server.New(port, pool, queries, verifier, rates.FromEnv())
+	provider := rates.FromEnv()
+	ratesCtx, stopRates := context.WithCancel(context.Background())
+	defer stopRates()
+	go provider.Run(ratesCtx)
+
+	srv := server.New(port, pool, queries, verifier, provider)
 
 	done := make(chan bool, 1)
 	go gracefulShutdown(srv, pool, done)

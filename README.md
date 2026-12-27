@@ -50,8 +50,8 @@ below), not to replace the container.
   refuses to start without its signing keys.
 - **`.env`:** copy `.env.example`; `DATABASE_URL` (as `corefinance_role`),
   `MIGRATION_URL` (as the owner) and `JWT_JWKS_URL` are required.
-- **Outbound internet** to the exchange-rate provider (`RATE_URL`), for records
-  that aren't in PHP. Without it, saving one answers 502 (ADR-0003).
+- **Outbound internet** to the exchange-rate providers (`LIVE_RATE_URL`, `RATE_URL`), for records
+  that aren't in PHP. With neither, saving one answers 502 (ADR-0003).
 - **Two images:** `Dockerfile.corefinance-api` and
   `Dockerfile.corefinance-cron-worker`. Run `make migrate-up` before
   deploying a new image; nothing migrates at start. Run one worker: on Compose
@@ -94,7 +94,7 @@ internal/budget/              — remaining, priority groups, export and import
 internal/occurred/            — the optional time a record happened
 internal/fieldedits/          — an edit time per field, for offline writes (ADR-0004)
 internal/stats/               — analytics (summary, trends, 50/30/20, velocity)
-internal/rates/               — fixed exchange rates (frankfurter.dev/ECB, ADR-0003)
+internal/rates/               — exchange rates: live for today, ECB for past dates (ADR-0003, ADR-0006)
 internal/helper/              — shared utilities
 internal/auth/                — internal JWT verification (JWKS), identity injection
 internal/db/sqlc/             — generated sqlc code
@@ -119,7 +119,8 @@ internal/db/bootstrap.sql     — one-time role/grants bootstrap (not a migratio
 | `JWT_ISSUER` | Expected internal JWT issuer (default: `https://gateway.internal`) |
 | `JWT_AUDIENCE` | Expected internal JWT audience (default: `corefinance`) |
 | `JWT_JWKS_URL` | Gateway JWKS URL (default: `https://gateway.internal/.well-known/jwks.json`) |
-| `RATE_URL` | Exchange-rate provider base URL (default: `https://api.frankfurter.dev/v1`) |
+| `RATE_URL` | ECB rates, for past dates and as the fallback (default: `https://api.frankfurter.dev/v1`) |
+| `LIVE_RATE_URL` | Live rates, for today and later (default: `https://api.coinbase.com/v2/exchange-rates?currency=USD`); `off` uses only `RATE_URL` |
 
 ## API Routes
 
@@ -150,6 +151,7 @@ All routes are under `/api/budget`, except the last two.
 | | `/trips/*` | POST, PUT and DELETE trips (`name`, `start_date`, `end_date`, `budget`); `PUT /trips/{id}/expenses/{expense_id}` with `included` puts an expense in or leaves it out |
 | | `/nudges/dismiss` | POST a nudge's or person's `key` to dismiss it on every device |
 | | `/trends/month-over-month` | Month-over-month comparison |
+| | `/rates` | Live exchange rates as PHP per unit, and when they were fetched (`{base, rates, fetched_at}`); `POST /rates/refresh` fetches them now. 503 when the live source is down |
 | | `/priority-groups` | Reference data (need/want/savings) |
 | | `/rule-entries` | Entries recurring rules created (expenses and incomes), newest-inserted first; filters `rule_id`, `start_date`/`end_date`, `created_since` (RFC 3339), paged with `page`/`page_size` |
 | | `/rule-entries/feed` | "What's new" feed of rule entries: `{entries, next}`; pass `next` back as `after`, with the same filters (`rule_id`, `start_date`/`end_date`): a cursor is only valid with the filters that produced it. Never skips an entry from a pass that commits late (prefer it over `created_since`) |
@@ -193,7 +195,12 @@ carries them, so exporting and importing need it too.
 
 Reports are in PHP. A record in another currency keeps its own amount and
 gets a PHP amount at the exchange rate of its date, fixed when it is saved, so
-past totals never move (ADR-0003). Rates come from frankfurter.dev (ECB).
+past totals never move (ADR-0003).
+
+A record dated today or later uses a live rate from Coinbase's public list,
+fetched every hour; a past date uses the ECB's rate of that date, from
+frankfurter.dev, which also answers when the live source can't (ADR-0006).
+`POST /rates/refresh` fetches the live rates at once.
 
 ## Offline writes
 

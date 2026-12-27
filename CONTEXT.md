@@ -90,8 +90,12 @@ _Avoid_: gross amount, foreign amount
 The PHP value of one unit of a record's original currency on its rate date.
 _Avoid_: conversion rate, FX rate
 
+**Live rate**:
+The exchange rate now, fetched every hour. A record dated today or later is fixed at it when saved (ADR-0006).
+_Avoid_: real-time rate, spot rate
+
 **Rate date**:
-The date whose published exchange rate a record uses: its own date, or the previous business day with a published rate.
+The date of the exchange rate a record uses. For a record saved on its own day, the UTC date the live rate was fetched; for a past date, that date, or the previous business day with a published rate.
 _Avoid_: effective date, conversion date
 
 **PHP amount**:

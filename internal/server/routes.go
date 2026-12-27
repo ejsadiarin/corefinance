@@ -45,6 +45,10 @@ func (s *Server) RegisterRoutes() http.Handler {
 		// priority groups (reference data)
 		r.Get("/priority-groups", s.BudgetHandler.PriorityGroups)
 
+		// Live exchange rates (ADR-0006).
+		r.Get("/rates", s.RatesHandler.Get)
+		r.Post("/rates/refresh", s.RatesHandler.Refresh)
+
 		// Rule-created entries for review (#8).
 		r.Get("/rule-entries", s.RuleEntryHandler.List)
 		r.Get("/rule-entries/feed", s.RuleEntryHandler.Feed)

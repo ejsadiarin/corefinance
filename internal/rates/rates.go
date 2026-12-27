@@ -20,13 +20,21 @@ import (
 // DefaultURL is the ECB-backed provider.
 const DefaultURL = "https://api.frankfurter.dev/v1"
 
-// FromEnv builds the production provider from RATE_URL.
-func FromEnv() *Frankfurter {
+// FromEnv builds the production provider: live rates from LIVE_RATE_URL ("off"
+// for none) over the ECB's from RATE_URL.
+func FromEnv() *Live {
 	base := os.Getenv("RATE_URL")
 	if base == "" {
 		base = DefaultURL
 	}
-	return NewFrankfurter(base, nil)
+	live := os.Getenv("LIVE_RATE_URL")
+	switch live {
+	case "":
+		live = DefaultLiveURL
+	case "off":
+		live = ""
+	}
+	return NewLive(live, nil, NewFrankfurter(base, nil))
 }
 
 var (
@@ -282,29 +290,33 @@ func (f *Frankfurter) fetchRate(ctx context.Context, currency string, date time.
 }
 
 func (f *Frankfurter) ensureSupported(ctx context.Context, currency string) error {
-	f.mu.Lock()
-	if f.currencies != nil && time.Since(f.currenciesAt) < currencyTTL {
-		_, ok := f.currencies[currency]
-		f.mu.Unlock()
-		if !ok {
-			return fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
-		}
-		return nil
+	codes, err := f.supported(ctx)
+	if err != nil {
+		return err
 	}
-	cached := f.currencies
+	if _, ok := codes[currency]; !ok {
+		return fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
+	}
+	return nil
+}
+
+// supported is the provider's published list of currencies, read at most once
+// a day. The map is replaced, never changed, so callers may read it freely.
+func (f *Frankfurter) supported(ctx context.Context) (map[string]struct{}, error) {
+	f.mu.Lock()
+	cached, at := f.currencies, f.currenciesAt
 	f.mu.Unlock()
+	if cached != nil && time.Since(at) < currencyTTL {
+		return cached, nil
+	}
 
 	var payload map[string]string
 	if err := f.get(ctx, f.baseURL+"/currencies", &payload); err != nil {
 		if cached != nil {
 			// The rate endpoint may still answer; don't block on a stale list.
-			_, ok := cached[currency]
-			if !ok {
-				return fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
-			}
-			return nil
+			return cached, nil
 		}
-		return err
+		return nil, err
 	}
 	next := make(map[string]struct{}, len(payload))
 	for code := range payload {
@@ -314,19 +326,19 @@ func (f *Frankfurter) ensureSupported(ctx context.Context, currency string) erro
 	f.currencies = next
 	f.currenciesAt = time.Now()
 	f.mu.Unlock()
-
-	if _, ok := next[currency]; !ok {
-		return fmt.Errorf("%w: %s", ErrUnsupportedCurrency, currency)
-	}
-	return nil
+	return next, nil
 }
 
 func (f *Frankfurter) get(ctx context.Context, url string, out any) error {
+	return getJSON(ctx, f.client, url, out)
+}
+
+func getJSON(ctx context.Context, client *http.Client, url string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRateUnavailable, err)
 	}
-	resp, err := f.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrRateUnavailable, err)
 	}

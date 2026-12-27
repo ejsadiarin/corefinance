@@ -33,6 +33,7 @@ type Server struct {
 	BudgetHandler    *budget.Handler
 	RuleEntryHandler *ruleentry.Handler
 	OutlookHandler   *outlook.Handler
+	RatesHandler     *rates.Handler
 	Verifier         *auth.Verifier
 	Queries          *db.Queries
 	Pool             *pgxpool.Pool
@@ -64,6 +65,9 @@ func New(port int, pool *pgxpool.Pool, queries *db.Queries, verifier *auth.Verif
 	s.RecurringHandler = recurring.NewHandler(recurring.NewServiceWithPoolAndRates(queries, pool, provider))
 	s.BudgetHandler = budget.NewHandler(budget.NewServiceWithRates(queries, pool, provider))
 	s.RuleEntryHandler = ruleentry.NewHandler(queries)
+	// Without a live source (tests, PHPOnly) the rates routes answer 503.
+	live, _ := provider.(*rates.Live)
+	s.RatesHandler = rates.NewHandler(live)
 
 	return &http.Server{
 		Addr:         fmt.Sprintf(":%d", port),

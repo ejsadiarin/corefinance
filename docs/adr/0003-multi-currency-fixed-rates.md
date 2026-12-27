@@ -1,5 +1,7 @@
 # Multi-currency records with fixed rates; PHP reports
 
+> Decision 2 changed in [ADR-0006](0006-live-rates-for-today.md): records dated today or later use a live rate.
+
 Entries were summed by `amount` alone, so a USD 100 gift counted as ₱100 in every total. Rates must be fixed at the transaction date: converting at today's rate would move past months' totals. PHP becomes the one reporting currency; each budget record keeps its original amount and currency, plus the exchange rate, PHP amount and rate date fixed when it is saved (#3).
 
 Five decisions:
