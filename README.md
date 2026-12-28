@@ -71,8 +71,13 @@ MIGRATION_URL=postgresql://neondb_owner:<password>@coredb:5433/coredb?options=-c
 `127.0.0.1 coredb` in `/etc/hosts`. On k3s, `DATABASE_URL` goes through the
 pooler and `MIGRATION_URL` straight to the primary: [the k3s guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.2.
 
-The worker sleeps until the next rule falls due, at most 6 hours (15 minutes
-after a failed pass). Saving a rule fills its due entries at once, in the API.
+On Compose the worker sleeps until the next rule falls due, at most 6 hours (15
+minutes after a failed pass). On k3s it runs at five past every hour. Saving a
+rule fills its due entries at once, in the API.
+
+A rule whose exchange rate can't be had is skipped and tried again on the next
+pass; the owner's other rules are filled. The worker then logs the rule and,
+with `--once`, exits with 1 (ADR-0003).
 
 No other accounts are needed. The user's timezone comes from the gateway's
 token (coregateway ADR-0005).

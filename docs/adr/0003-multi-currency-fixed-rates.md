@@ -1,6 +1,8 @@
 # Multi-currency records with fixed rates; PHP reports
 
 > Decision 2 changed in [ADR-0006](0006-live-rates-for-today.md): records dated today or later use a live rate.
+>
+> The consequence for rules changed on 2026-12-28 (coregateway#267): an outage no longer stalls the owner's whole pass. Only the rule with no rate waits, at the first date without one; the owner's other rules are filled and committed, and saving one of them works. Saving a rule whose own due entry has no rate still fails with 502. On k3s the worker ran once a day, so "the next retry" was a day away; it now runs every hour.
 
 Entries were summed by `amount` alone, so a USD 100 gift counted as ₱100 in every total. Rates must be fixed at the transaction date: converting at today's rate would move past months' totals. PHP becomes the one reporting currency; each budget record keeps its original amount and currency, plus the exchange rate, PHP amount and rate date fixed when it is saved (#3).
 

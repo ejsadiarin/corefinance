@@ -61,11 +61,19 @@ func (s *Service) inTx(ctx context.Context, fn func(q db.Querier) error) error {
 // fill runs the owner's materialize pass in q's transaction (#14, ADR-0001):
 // the one writer of rule entries, the same code the worker runs. Rule saves
 // call lockOwner first, so they take the owner's lock before any rule row,
-// in the same order the worker does.
-func (s *Service) fill(ctx context.Context, q db.Querier, userID uuid.UUID, loc *time.Location) error {
-	n, err := materialize.MaterializeUserWithRates(ctx, q, userID, loc, time.Now(), s.rates)
+// in the same order the worker does. The save fails if the saved rule itself
+// has an entry with no exchange rate (ADR-0003); another rule waiting for its
+// rate is the worker's to retry.
+func (s *Service) fill(ctx context.Context, q db.Querier, userID, savedID uuid.UUID, loc *time.Location) error {
+	n, skipped, err := materialize.MaterializeUserWithRates(ctx, q, userID, loc, time.Now(), s.rates)
 	if err != nil {
 		return fmt.Errorf("fill rule entries: %w", err)
+	}
+	for _, k := range skipped {
+		if k.RuleID == savedID {
+			return fmt.Errorf("fill rule entries: %w", k.Err)
+		}
+		slog.Warn("recurring.fill: another rule has no exchange rate yet", "user_id", userID, "error", k.Err)
 	}
 	if n > 0 {
 		slog.Info("recurring.fill: filled rule entries", "user_id", userID, "inserted", n)
@@ -146,7 +154,7 @@ func (s *Service) CreateIncomeRule(ctx context.Context, userID uuid.UUID, req Cr
 			return err
 		}
 		rule = r
-		return s.fill(ctx, q, userID, loc)
+		return s.fill(ctx, q, userID, rule.ID, loc)
 	})
 	if err != nil {
 		return db.Rule{}, err
@@ -229,7 +237,7 @@ func (s *Service) UpdateIncomeRule(ctx context.Context, id uuid.UUID, userID uui
 			return err
 		}
 		out = IncomeRuleUpdate{Rule: rule, StaleEntries: stale}
-		return s.fill(ctx, q, userID, loc)
+		return s.fill(ctx, q, userID, rule.ID, loc)
 	})
 	if err != nil {
 		return IncomeRuleUpdate{}, err
@@ -275,7 +283,7 @@ func (s *Service) CreateExpenseRule(ctx context.Context, userID uuid.UUID, req C
 			return err
 		}
 		rule = r
-		return s.fill(ctx, q, userID, loc)
+		return s.fill(ctx, q, userID, rule.ID, loc)
 	})
 	if err != nil {
 		return db.Rule{}, err
@@ -348,7 +356,7 @@ func (s *Service) UpdateExpenseRule(ctx context.Context, id uuid.UUID, userID uu
 			return err
 		}
 		out = ExpenseRuleUpdate{Rule: rule, StaleEntries: stale}
-		return s.fill(ctx, q, userID, loc)
+		return s.fill(ctx, q, userID, rule.ID, loc)
 	})
 	if err != nil {
 		return ExpenseRuleUpdate{}, err

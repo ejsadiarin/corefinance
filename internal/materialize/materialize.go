@@ -194,43 +194,72 @@ func PendingDates(start time.Time, cadence string, watermark, end pgtype.Date, t
 // rule save runs it for the rule's owner. q must be inside a transaction; it
 // takes the user's lock for the rest of it. Returns the rows inserted.
 func MaterializeUser(ctx context.Context, q db.Querier, userID uuid.UUID, loc *time.Location, now time.Time) (int, error) {
-	return MaterializeUserWithRates(ctx, q, userID, loc, now, rates.PHPOnly{})
+	n, skipped, err := MaterializeUserWithRates(ctx, q, userID, loc, now, rates.PHPOnly{})
+	return n, errors.Join(err, joinSkipped(skipped))
+}
+
+// SkippedRule is a rule whose entries stop short of today, because one had no
+// exchange rate. It stays due, so the next pass tries again.
+type SkippedRule struct {
+	RuleID uuid.UUID
+	Err    error
+}
+
+func joinSkipped(skipped []SkippedRule) error {
+	var errs []error
+	for _, s := range skipped {
+		errs = append(errs, s.Err)
+	}
+	return errors.Join(errs...)
 }
 
 // MaterializeUserWithRates is MaterializeUser with the exchange-rate provider
 // that fixes each entry's PHP amount at its due date (ADR-0003). A non-PHP
-// entry waits, unwritten, until its rate is available.
-func MaterializeUserWithRates(ctx context.Context, q db.Querier, userID uuid.UUID, loc *time.Location, now time.Time, provider rates.Provider) (int, error) {
+// entry waits, unwritten, until its rate is available, and so do the later
+// ones of its rule. The user's other rules are filled: the pass returns the
+// rules it skipped apart from err, and is worth committing when err is nil.
+func MaterializeUserWithRates(ctx context.Context, q db.Querier, userID uuid.UUID, loc *time.Location, now time.Time, provider rates.Provider) (inserted int, skipped []SkippedRule, err error) {
 	if err := q.LockUserMaterialize(ctx, userID); err != nil {
-		return 0, fmt.Errorf("lock user materialize: %w", err)
+		return 0, nil, fmt.Errorf("lock user materialize: %w", err)
 	}
 	today := DateIn(now, loc)
 	rules, err := q.ListUserActiveRules(ctx, userID)
 	if err != nil {
-		return 0, fmt.Errorf("list active rules: %w", err)
+		return 0, nil, fmt.Errorf("list active rules: %w", err)
 	}
-	inserted := 0
 	for _, r := range rules {
 		dates, through := PendingDates(r.StartDate.Time, r.RecurringType, r.MaterializedThrough, r.EndDate, today, MaxDatesPerRulePass)
-		for _, d := range dates {
-			n, err := insertRuleEntry(ctx, q, r, d, provider)
+		filled := r.MaterializedThrough
+		for i, d := range dates {
+			conv, err := rates.Convert(ctx, provider, r.Currency, d, r.Amount)
 			if err != nil {
-				return inserted, err
+				if ctx.Err() != nil {
+					return inserted, nil, ctx.Err() // told to stop, not a missing rate
+				}
+				skipped = append(skipped, SkippedRule{RuleID: r.ID, Err: fmt.Errorf("rule %s on %s: %w", r.ID, d.Format("2006-01-02"), err)})
+				through = truncateDate(filled.Time) // no further than before
+				if i > 0 {
+					through = dates[i-1]
+				}
+				break
+			}
+			n, err := insertRuleEntry(ctx, q, r, d, conv)
+			if err != nil {
+				return inserted, nil, err
 			}
 			inserted += int(n)
 		}
-		filled := r.MaterializedThrough
-		if !filled.Valid || through.After(truncateDate(filled.Time)) {
+		if through.After(truncateDate(filled.Time)) { // always, for a rule never filled
 			if err := q.AdvanceRuleWatermark(ctx, db.AdvanceRuleWatermarkParams{ID: r.ID, Through: pgDate(through)}); err != nil {
-				return inserted, fmt.Errorf("advance rule watermark: %w", err)
+				return inserted, nil, fmt.Errorf("advance rule watermark: %w", err)
 			}
 			filled = pgDate(through)
 		}
 		if err := q.SetRuleNextDue(ctx, db.SetRuleNextDueParams{ID: r.ID, NextDueAt: nextDueAt(r, filled, loc)}); err != nil {
-			return inserted, fmt.Errorf("set rule next due: %w", err)
+			return inserted, nil, fmt.Errorf("set rule next due: %w", err)
 		}
 	}
-	return inserted, nil
+	return inserted, skipped, nil
 }
 
 // nextDueAt is when the rule's next unfilled occurrence starts in loc, or
@@ -265,14 +294,10 @@ func NextWake(ctx context.Context, q db.Querier, now time.Time) (time.Time, erro
 	return t.Time, nil
 }
 
-// insertRuleEntry creates the rule's entry for date d in the table for its
-// kind; an existing entry for that rule and date is left alone.
-func insertRuleEntry(ctx context.Context, q db.Querier, r db.Rule, d time.Time, provider rates.Provider) (int64, error) {
+// insertRuleEntry creates the rule's entry for date d, converted by conv, in
+// the table for its kind; an existing entry for that rule and date is left alone.
+func insertRuleEntry(ctx context.Context, q db.Querier, r db.Rule, d time.Time, conv rates.Conversion) (int64, error) {
 	source := pgtype.UUID{Bytes: r.ID, Valid: true}
-	conv, err := rates.Convert(ctx, provider, r.Currency, d, r.Amount)
-	if err != nil {
-		return 0, fmt.Errorf("rule %s on %s: %w", r.ID, d.Format("2006-01-02"), err)
-	}
 	switch r.Kind {
 	case "expense":
 		n, err := q.CreateExpenseInstance(ctx, db.CreateExpenseInstanceParams{
@@ -305,7 +330,7 @@ func insertRuleEntry(ctx context.Context, q db.Querier, r db.Rule, d time.Time, 
 // yet), each in its own short transaction, so one user's pass never waits on
 // another's and a failure for one user doesn't stop the rest. Rule entries
 // carry source_rule_id and status='posted'. Returns the rows inserted, and
-// every user's error joined.
+// every user's error joined, rules skipped for want of a rate included.
 func MaterializeDue(ctx context.Context, pool *pgxpool.Pool, queries *db.Queries, zones Zones, now time.Time) (int, error) {
 	return MaterializeDueWithRates(ctx, pool, queries, zones, now, rates.PHPOnly{})
 }
@@ -346,12 +371,12 @@ func materializeUserTx(ctx context.Context, pool *pgxpool.Pool, queries *db.Quer
 	if err != nil {
 		return 0, fmt.Errorf("timezone: %w", err)
 	}
-	n, err := MaterializeUserWithRates(ctx, q, user, loc, now, provider)
+	n, skipped, err := MaterializeUserWithRates(ctx, q, user, loc, now, provider)
 	if err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit: %w", err)
 	}
-	return n, nil
+	return n, joinSkipped(skipped)
 }

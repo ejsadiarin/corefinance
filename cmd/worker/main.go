@@ -72,9 +72,10 @@ func runOnce(ctx context.Context, pool *pgxpool.Pool, queries *db.Queries, zones
 	today := time.Now()
 	n, err := materialize.MaterializeDueWithRates(ctx, pool, queries, zones, today, provider)
 	if err != nil {
-		// Some users were skipped (a failed zone read, a failed write); the
-		// rest were filled, and the skipped ones are retried next pass.
-		slog.Warn("main.runOnce: materialize pass skipped some users", "inserted", n, "error", err)
+		// Some users (a failed zone read, a failed write) or rules (no
+		// exchange rate) were skipped; the rest were filled, and the skipped
+		// ones are retried next pass.
+		slog.Warn("main.runOnce: materialize pass skipped some users or rules", "inserted", n, "error", err)
 		return 1
 	}
 	// Passes run at least every maxSleep; only ones that did something are news.
@@ -113,7 +114,7 @@ func main() {
 	for {
 		failed := runOnce(ctx, pool, queries, zones, provider) != 0
 		if failed {
-			slog.Info("main: retrying skipped users at the next wake")
+			slog.Info("main: retrying what was skipped at the next wake")
 		}
 		wait := untilNextWake(ctx, queries, time.Now(), failed)
 		select {
