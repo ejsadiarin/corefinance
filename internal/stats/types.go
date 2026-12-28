@@ -87,6 +87,14 @@ type PeriodBudget struct {
 	PreviousSpentTotal   decimal.Decimal  `json:"previous_spent_total"`
 }
 
+type Remaining struct {
+	PeriodStart  string          `json:"period_start"`
+	PeriodEnd    string          `json:"period_end"`
+	TotalIncome  decimal.Decimal `json:"total_income"`
+	TotalExpense decimal.Decimal `json:"total_expense"`
+	Remaining    decimal.Decimal `json:"remaining"`
+}
+
 type MonthOverMonthTrend struct {
 	Month       string          `json:"month"`
 	TotalAmount decimal.Decimal `json:"total_amount"`

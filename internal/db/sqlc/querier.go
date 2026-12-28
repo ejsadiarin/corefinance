@@ -56,6 +56,8 @@ type Querier interface {
 	DeleteTag(ctx context.Context, arg DeleteTagParams) error
 	DeleteTrip(ctx context.Context, arg DeleteTripParams) (int64, error)
 	DismissNudge(ctx context.Context, arg DismissNudgeParams) (int64, error)
+	// Adds up to total expenses (ADR-0005): expenses with no category are a row of
+	// their own, with the nil id, and a retired category shows while it has any.
 	GetCategoryBreakdown(ctx context.Context, arg GetCategoryBreakdownParams) ([]GetCategoryBreakdownRow, error)
 	GetExpense(ctx context.Context, arg GetExpenseParams) (GetExpenseRow, error)
 	GetExpenseShare(ctx context.Context, arg GetExpenseShareParams) (ExpenseShare, error)
@@ -82,7 +84,9 @@ type Querier interface {
 	// delete/skip cannot cross.
 	GetOwnExpenseForUpdate(ctx context.Context, arg GetOwnExpenseForUpdateParams) (Expense, error)
 	GetOwnIncome(ctx context.Context, arg GetOwnIncomeParams) (Income, error)
-	// The period's posted income, what is spent through today, expenses still
+	// The period's income (dated ahead or not, #269 in coregateway: what an
+	// income's status said when it was saved isn't changed when its date comes),
+	// what is spent through today, expenses still
 	// ahead in the period, and the previous period's spent at the same point and
 	// in full. Reimbursements are returned separately so the service can net
 	// them out of spent.

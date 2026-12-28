@@ -70,6 +70,8 @@ GROUP BY month
 ORDER BY month DESC;
 
 -- name: GetCategoryBreakdown :many
+-- Adds up to total expenses (ADR-0005): expenses with no category are a row of
+-- their own, with the nil id, and a retired category shows while it has any.
 SELECT
     ec.id AS category_id,
     ec.name AS category_name,
@@ -83,8 +85,24 @@ LEFT JOIN expenses e ON ec.id = e.category_id
     AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
     AND (@end_date::date IS NULL OR e.expense_date <= @end_date)
 LEFT JOIN expense_owner_costs oc ON oc.expense_id = e.id
-WHERE ec.user_id IS NULL AND ec.is_active = true
-GROUP BY ec.id, ec.name, ec.color
+WHERE ec.user_id IS NULL
+GROUP BY ec.id, ec.name, ec.color, ec.is_active
+HAVING ec.is_active = true OR COUNT(e.id) > 0
+UNION ALL
+SELECT
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    'No category',
+    NULL,
+    COUNT(e.id),
+    COALESCE(SUM(oc.owner_amount_php), 0)::numeric
+FROM expenses e
+JOIN expense_owner_costs oc ON oc.expense_id = e.id
+WHERE e.user_id = @user_id
+  AND e.category_id IS NULL
+  AND e.status != 'skipped'
+  AND (@start_date::date IS NULL OR e.expense_date >= @start_date)
+  AND (@end_date::date IS NULL OR e.expense_date <= @end_date)
+HAVING COUNT(e.id) > 0
 ORDER BY total_amount DESC;
 
 -- name: GetSavingsRate :one
@@ -228,16 +246,18 @@ SELECT
     )::numeric AS net_spend;
 
 -- name: GetPeriodBudgetTotals :one
--- The period's posted income, what is spent through today, expenses still
+-- The period's income (dated ahead or not, #269 in coregateway: what an
+-- income's status said when it was saved isn't changed when its date comes),
+-- what is spent through today, expenses still
 -- ahead in the period, and the previous period's spent at the same point and
 -- in full. Reimbursements are returned separately so the service can net
 -- them out of spent.
 SELECT
     (SELECT COALESCE(SUM(i.amount_php), 0)::numeric FROM incomes i
      WHERE i.user_id = @user_id
-       AND i.status = 'posted'
+       AND i.status != 'skipped'
        AND i.category_id IS DISTINCT FROM @reimbursement_id::uuid
-       AND i.date BETWEEN @period_start::date AND @period_end::date) AS posted_income,
+       AND i.date BETWEEN @period_start::date AND @period_end::date) AS period_income,
     (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
      JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = @user_id

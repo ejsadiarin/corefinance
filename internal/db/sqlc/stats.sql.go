@@ -27,8 +27,24 @@ LEFT JOIN expenses e ON ec.id = e.category_id
     AND ($2::date IS NULL OR e.expense_date >= $2)
     AND ($3::date IS NULL OR e.expense_date <= $3)
 LEFT JOIN expense_owner_costs oc ON oc.expense_id = e.id
-WHERE ec.user_id IS NULL AND ec.is_active = true
-GROUP BY ec.id, ec.name, ec.color
+WHERE ec.user_id IS NULL
+GROUP BY ec.id, ec.name, ec.color, ec.is_active
+HAVING ec.is_active = true OR COUNT(e.id) > 0
+UNION ALL
+SELECT
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    'No category',
+    NULL,
+    COUNT(e.id),
+    COALESCE(SUM(oc.owner_amount_php), 0)::numeric
+FROM expenses e
+JOIN expense_owner_costs oc ON oc.expense_id = e.id
+WHERE e.user_id = $1
+  AND e.category_id IS NULL
+  AND e.status != 'skipped'
+  AND ($2::date IS NULL OR e.expense_date >= $2)
+  AND ($3::date IS NULL OR e.expense_date <= $3)
+HAVING COUNT(e.id) > 0
 ORDER BY total_amount DESC
 `
 
@@ -46,6 +62,8 @@ type GetCategoryBreakdownRow struct {
 	TotalAmount   decimal.Decimal `db:"total_amount" json:"total_amount"`
 }
 
+// Adds up to total expenses (ADR-0005): expenses with no category are a row of
+// their own, with the nil id, and a retired category shows while it has any.
 func (q *Queries) GetCategoryBreakdown(ctx context.Context, arg GetCategoryBreakdownParams) ([]GetCategoryBreakdownRow, error) {
 	rows, err := q.db.Query(ctx, getCategoryBreakdown, arg.UserID, arg.StartDate, arg.EndDate)
 	if err != nil {
@@ -291,9 +309,9 @@ const getPeriodBudgetTotals = `-- name: GetPeriodBudgetTotals :one
 SELECT
     (SELECT COALESCE(SUM(i.amount_php), 0)::numeric FROM incomes i
      WHERE i.user_id = $1
-       AND i.status = 'posted'
+       AND i.status != 'skipped'
        AND i.category_id IS DISTINCT FROM $2::uuid
-       AND i.date BETWEEN $3::date AND $4::date) AS posted_income,
+       AND i.date BETWEEN $3::date AND $4::date) AS period_income,
     (SELECT COALESCE(SUM(oc.owner_amount_php), 0)::numeric FROM expenses e
      JOIN expense_owner_costs oc ON oc.expense_id = e.id
      WHERE e.user_id = $1
@@ -347,7 +365,7 @@ type GetPeriodBudgetTotalsParams struct {
 }
 
 type GetPeriodBudgetTotalsRow struct {
-	PostedIncome                decimal.Decimal `db:"posted_income" json:"posted_income"`
+	PeriodIncome                decimal.Decimal `db:"period_income" json:"period_income"`
 	SpentExpenses               decimal.Decimal `db:"spent_expenses" json:"spent_expenses"`
 	SpentReimbursements         decimal.Decimal `db:"spent_reimbursements" json:"spent_reimbursements"`
 	FutureExpenses              decimal.Decimal `db:"future_expenses" json:"future_expenses"`
@@ -357,7 +375,9 @@ type GetPeriodBudgetTotalsRow struct {
 	PreviousTotalReimbursements decimal.Decimal `db:"previous_total_reimbursements" json:"previous_total_reimbursements"`
 }
 
-// The period's posted income, what is spent through today, expenses still
+// The period's income (dated ahead or not, #269 in coregateway: what an
+// income's status said when it was saved isn't changed when its date comes),
+// what is spent through today, expenses still
 // ahead in the period, and the previous period's spent at the same point and
 // in full. Reimbursements are returned separately so the service can net
 // them out of spent.
@@ -375,7 +395,7 @@ func (q *Queries) GetPeriodBudgetTotals(ctx context.Context, arg GetPeriodBudget
 	)
 	var i GetPeriodBudgetTotalsRow
 	err := row.Scan(
-		&i.PostedIncome,
+		&i.PeriodIncome,
 		&i.SpentExpenses,
 		&i.SpentReimbursements,
 		&i.FutureExpenses,

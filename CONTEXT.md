@@ -61,7 +61,7 @@ The budget for the day, week or month containing a date, read in the owner's tim
 _Avoid_: monthly budget, allocation, spending limit
 
 **Funded**:
-The money a period budget has: posted income in the period, excluding reimbursements, plus projected income.
+The money a period budget has: the period's income, dated ahead or not, excluding reimbursements, plus projected income. Skipped income isn't counted; whether an income was saved as pending makes no difference.
 _Avoid_: budget total, allowance, income total
 
 **Projected income**:

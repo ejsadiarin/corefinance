@@ -1,4 +1,4 @@
-package budget
+package stats
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"github.com/ejsadiarin/corefinance/internal/auth"
@@ -23,31 +22,27 @@ type targetingStubQuerier struct {
 	expense map[uuid.UUID]decimal.Decimal
 }
 
-func (q *targetingStubQuerier) GetTotalIncomesByDateRange(_ context.Context, arg db.GetTotalIncomesByDateRangeParams) (decimal.Decimal, error) {
-	return q.income[arg.UserID], nil
+func (q *targetingStubQuerier) GetPeriodBudgetTotals(_ context.Context, arg db.GetPeriodBudgetTotalsParams) (db.GetPeriodBudgetTotalsRow, error) {
+	return db.GetPeriodBudgetTotalsRow{PeriodIncome: q.income[arg.UserID], SpentExpenses: q.expense[arg.UserID]}, nil
 }
 
-func (q *targetingStubQuerier) GetTotalExpensesByDateRange(_ context.Context, arg db.GetTotalExpensesByDateRangeParams) (decimal.Decimal, error) {
-	return q.expense[arg.UserID], nil
+func (q *targetingStubQuerier) ListUserActiveRules(context.Context, uuid.UUID) ([]db.Rule, error) {
+	return nil, nil
 }
 
-type stubTransactioner struct{}
-
-func (stubTransactioner) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
-
-func targetedRemaining(t *testing.T, scopes []string, self, other, actAs uuid.UUID, rawParam string) BudgetRemainingResponse {
+func targetedRemaining(t *testing.T, scopes []string, self, other, actAs uuid.UUID, rawParam string) Remaining {
 	t.Helper()
 	q := &targetingStubQuerier{
 		income:  map[uuid.UUID]decimal.Decimal{self: decimal.NewFromInt(100), other: decimal.NewFromInt(1000)},
 		expense: map[uuid.UUID]decimal.Decimal{self: decimal.NewFromInt(10), other: decimal.NewFromInt(100)},
 	}
-	h := NewHandler(NewService(q, stubTransactioner{}))
+	h := NewHandler(NewService(q))
 	url := "/api/budget/remaining"
 	if rawParam != "" {
 		url += "?user_id=" + rawParam
 	}
 	req := httptest.NewRequest(http.MethodGet, url, nil)
-	ctx := auth.WithUserID(req.Context(), self)
+	ctx := auth.WithTimezone(auth.WithUserID(req.Context(), self), "UTC")
 	ctx = auth.WithScopes(ctx, scopes)
 	if actAs != uuid.Nil {
 		ctx = auth.WithActAs(ctx, actAs)
@@ -57,20 +52,11 @@ func targetedRemaining(t *testing.T, scopes []string, self, other, actAs uuid.UU
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
-	var resp BudgetRemainingResponse
+	var resp Remaining
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	return resp
-}
-
-func remainingValue(t *testing.T, v interface{}) string {
-	t.Helper()
-	s, ok := v.(string)
-	if !ok {
-		t.Fatalf("remaining = %T, want string", v)
-	}
-	return s
 }
 
 func TestRemainingTargetedReturnsOthersData(t *testing.T) {
@@ -78,7 +64,7 @@ func TestRemainingTargetedReturnsOthersData(t *testing.T) {
 	other := uuid.New()
 	resp := targetedRemaining(t, []string{"admin"}, self, other, other, "")
 	// other: 1000 income - 100 expense = 900; self would be 90.
-	if got := remainingValue(t, resp.Remaining); got != "900" {
+	if got := resp.Remaining.String(); got != "900" {
 		t.Errorf("remaining = %s, want 900 (other's data)", got)
 	}
 }
@@ -89,7 +75,7 @@ func TestRemainingForgedParamReturnsSubData(t *testing.T) {
 	// No act_as in context (direct caller forging only the raw param):
 	// downstream must ignore it and serve sub's data (100-10=90).
 	resp := targetedRemaining(t, []string{"admin"}, self, other, uuid.Nil, uuid.New().String())
-	if got := remainingValue(t, resp.Remaining); got != "90" {
+	if got := resp.Remaining.String(); got != "90" {
 		t.Errorf("remaining = %s, want 90 (sub's data)", got)
 	}
 }
@@ -99,7 +85,7 @@ func TestRemainingSmuggledClaimFallsBackToSub(t *testing.T) {
 	other := uuid.New()
 	// act_as present but no admin scope: ignored, sub's data.
 	resp := targetedRemaining(t, []string{"corefinance:read"}, self, other, other, "")
-	if got := remainingValue(t, resp.Remaining); got != "90" {
+	if got := resp.Remaining.String(); got != "90" {
 		t.Errorf("remaining = %s, want 90 (sub's data)", got)
 	}
 }

@@ -110,8 +110,8 @@ func (s *Server) RegisterRoutes() http.Handler {
 			r.Delete("/{id}/tags/{tag_id}", s.TagHandler.RemoveTagFromIncome)
 		})
 
-		// budget remaining (income - expenses for current period)
-		r.Get("/remaining", s.BudgetHandler.Remaining)
+		// the current month's period budget, in short
+		r.Get("/remaining", s.StatsHandler.Remaining)
 		r.Get("/export", s.BudgetHandler.Export)
 		r.Post("/import", s.BudgetHandler.Import)
 

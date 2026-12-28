@@ -3,16 +3,12 @@ package budget
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
-	"github.com/ejsadiarin/corefinance/internal/helper"
 	"github.com/ejsadiarin/corefinance/internal/rates"
 )
 
@@ -50,51 +46,6 @@ func (s *Service) PriorityGroups() []PriorityGroup {
 		{ID: "want", Name: "Want", Description: "Non-essential expenses"},
 		{ID: "savings", Name: "Savings", Description: "Savings and investments"},
 	}
-}
-
-// Remaining calculates income minus expenses for the current month.
-func (s *Service) Remaining(ctx context.Context, userID uuid.UUID) (*BudgetRemainingResponse, error) {
-	slog.Debug("budget.Service.Remaining: called", "user_id", userID)
-
-	now := time.Now()
-	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	endOfMonth := startOfMonth.AddDate(0, 1, -1)
-	startStr := startOfMonth.Format("2006-01-02")
-	endStr := endOfMonth.Format("2006-01-02")
-
-	totalIncome, err := s.queries.GetTotalIncomesByDateRange(ctx, db.GetTotalIncomesByDateRangeParams{
-		UserID: userID,
-		Date:   helper.ToPgDate(startStr),
-		Date_2: helper.ToPgDate(endStr),
-	})
-	if err != nil {
-		slog.Error("budget.Service.Remaining: failed to get income", "error", err, "user_id", userID)
-		return nil, err
-	}
-
-	totalExpenses, err := s.queries.GetTotalExpensesByDateRange(ctx, db.GetTotalExpensesByDateRangeParams{
-		UserID:        userID,
-		ExpenseDate:   helper.ToPgDate(startStr),
-		ExpenseDate_2: helper.ToPgDate(endStr),
-	})
-	if err != nil {
-		slog.Error("budget.Service.Remaining: failed to get expenses", "error", err, "user_id", userID)
-		return nil, err
-	}
-
-	incomeDec := helper.ToDecimal(totalIncome)
-	expenseDec := helper.ToDecimal(totalExpenses)
-	remaining := incomeDec.Sub(expenseDec)
-
-	slog.Debug("budget.Service.Remaining: success", "user_id", userID, "remaining", remaining)
-
-	return &BudgetRemainingResponse{
-		PeriodStart:  startStr,
-		PeriodEnd:    endStr,
-		TotalIncome:  incomeDec,
-		TotalExpense: expenseDec,
-		Remaining:    remaining,
-	}, nil
 }
 
 // importedConversion trusts a file's conversion fields for non-PHP rows and

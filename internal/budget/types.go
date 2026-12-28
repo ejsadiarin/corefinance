@@ -25,14 +25,6 @@ type BudgetExport struct {
 	IncomeTags        []db.IncomeTag                    `json:"income_tags"`
 }
 
-type BudgetRemainingResponse struct {
-	PeriodStart  string      `json:"period_start"`
-	PeriodEnd    string      `json:"period_end"`
-	TotalIncome  interface{} `json:"total_income"`
-	TotalExpense interface{} `json:"total_expense"`
-	Remaining    interface{} `json:"remaining"`
-}
-
 type PriorityGroup struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`

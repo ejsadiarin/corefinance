@@ -110,8 +110,12 @@ func (s *Service) CategoryBreakdown(ctx context.Context, userID uuid.UUID, start
 		if row.CategoryColor.Valid {
 			color = row.CategoryColor.String
 		}
+		id := ""
+		if row.CategoryID != uuid.Nil {
+			id = row.CategoryID.String()
+		}
 		result[i] = CategoryBreakdownItem{
-			CategoryID:    row.CategoryID.String(),
+			CategoryID:    id,
 			CategoryName:  row.CategoryName,
 			CategoryColor: &color,
 			ExpenseCount:  row.ExpenseCount,
@@ -275,7 +279,7 @@ func (s *Service) PeriodBudget(ctx context.Context, userID uuid.UUID, kind, anch
 	}
 
 	spent := netSpend(row.SpentExpenses, row.SpentReimbursements)
-	funded := row.PostedIncome.Add(projectedIncome)
+	funded := row.PeriodIncome.Add(projectedIncome)
 	bills := row.FutureExpenses.Add(projectedExpenses)
 	left := funded.Sub(spent).Sub(bills)
 
@@ -306,6 +310,17 @@ func (s *Service) PeriodBudget(ctx context.Context, userID uuid.UUID, kind, anch
 		PreviousSpentToPoint: netSpend(row.PreviousSpentExpenses, row.PreviousSpentReimbursements),
 		PreviousSpentTotal:   netSpend(row.PreviousTotalExpenses, row.PreviousTotalReimbursements),
 	}, nil
+}
+
+// Remaining is the current month's period budget in the shape /remaining
+// always had, so the two can't disagree (coregateway#270). What is left has
+// the bills still due taken off.
+func (s *Service) Remaining(ctx context.Context, userID uuid.UUID) (Remaining, error) {
+	b, err := s.PeriodBudget(ctx, userID, "month", "", time.Monday)
+	if err != nil {
+		return Remaining{}, err
+	}
+	return Remaining{PeriodStart: b.StartDate, PeriodEnd: b.EndDate, TotalIncome: b.Funded, TotalExpense: b.Spent, Remaining: b.Left}, nil
 }
 
 // maxCashFlowBuckets bounds one series so the read stays cheap.

@@ -142,7 +142,7 @@ All routes are under `/api/budget`, except the last two.
 | | `/recurring-incomes/*` | Recurring income rule CRUD, listed likewise |
 | | `/stats/summary` | Financial summary |
 | | `/stats/trends` | Trend data |
-| | `/stats/category-breakdown` | Breakdown by category |
+| | `/stats/category-breakdown` | Breakdown by category; expenses without one are a "No category" row with an empty `category_id` |
 | | `/stats/savings-rate` | Savings rate |
 | | `/analysis/503020` | 50/30/20 analysis by priority |
 | | `/velocity` | Average monthly spending |
@@ -160,7 +160,7 @@ All routes are under `/api/budget`, except the last two.
 | | `/priority-groups` | Reference data (need/want/savings) |
 | | `/rule-entries` | Entries recurring rules created (expenses and incomes), newest-inserted first; filters `rule_id`, `start_date`/`end_date`, `created_since` (RFC 3339), paged with `page`/`page_size` |
 | | `/rule-entries/feed` | "What's new" feed of rule entries: `{entries, next}`; pass `next` back as `after`, with the same filters (`rule_id`, `start_date`/`end_date`): a cursor is only valid with the filters that produced it. Never skips an entry from a pass that commits late (prefer it over `created_since`) |
-| | `/remaining` | Current month budget remaining |
+| | `/remaining` | The current month's `/period-budget` in short: `total_income` (funded), `total_expense` (spent) and `remaining` (left, bills still due taken off) |
 | | `/export` | The budget part of a coregateway export, as JSON (`schemas/budget.v1.json`) |
 | | `/import` | Import a budget part, at most 25 MB; `?dry_run=true` only reports. Your own file keeps its ids, another account's is copied under ids derived for you |
 | | `/health` | Liveness: `{"status":"up"}`, never touches the database |

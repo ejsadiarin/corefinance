@@ -194,6 +194,21 @@ func (h *Handler) PeriodBudget(w http.ResponseWriter, r *http.Request) {
 	helper.RespondJSON(w, http.StatusOK, budget)
 }
 
+// Remaining is the current month in short; PeriodBudget says more.
+func (h *Handler) Remaining(w http.ResponseWriter, r *http.Request) {
+	userID, ok := helper.ResolveTargetUser(w, r)
+	if !ok {
+		return
+	}
+	remaining, err := h.service.Remaining(r.Context(), userID)
+	if err != nil {
+		slog.Error("stats.Remaining: failed", "error", err, "user_id", userID)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	helper.RespondJSON(w, http.StatusOK, remaining)
+}
+
 func (h *Handler) CashFlow(w http.ResponseWriter, r *http.Request) {
 	bucket := r.URL.Query().Get("bucket")
 	if !validPeriodKind(bucket) {

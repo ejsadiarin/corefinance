@@ -316,8 +316,8 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		salaryID := salary.ID.String()
 		seedIncome(t, ctx, pool, userID, "1000", "2026-11-18", "posted")
 		seedIncomeInCategory(t, ctx, pool, userID, "200", "2026-11-18", "posted", &reimbursementID)
-		// Pending income is not funding, but a reimbursement still nets out
-		// of spent while pending.
+		// Income saved as pending is funding all the same: nothing changes the
+		// word when its date comes (coregateway#269).
 		seedIncome(t, ctx, pool, userID, "700", "2026-11-18", "pending")
 		seedIncomeInCategory(t, ctx, pool, userID, "50", "2026-11-18", "pending", &reimbursementID)
 		seedExpense(t, ctx, pool, userID, "300", "2026-11-18", "posted")
@@ -332,12 +332,12 @@ func TestStatsService_PeriodBudget_Integration(t *testing.T) {
 		assert.Equal(t, "2026-11-18", budget.StartDate)
 		assert.Equal(t, "2026-11-18", budget.EndDate)
 		assert.True(t, decimal.NewFromInt(100).Equal(budget.ProjectedIncome), budget.ProjectedIncome.String())
-		assert.True(t, decimal.NewFromInt(1100).Equal(budget.Funded), budget.Funded.String())
+		assert.True(t, decimal.NewFromInt(1800).Equal(budget.Funded), budget.Funded.String())
 		assert.True(t, decimal.NewFromInt(50).Equal(budget.Spent), budget.Spent.String())
 		assert.True(t, decimal.Zero.Equal(budget.BillsStillDue), budget.BillsStillDue.String())
-		assert.True(t, decimal.NewFromInt(1050).Equal(budget.Left), budget.Left.String())
+		assert.True(t, decimal.NewFromInt(1750).Equal(budget.Left), budget.Left.String())
 		require.NotNil(t, budget.SafeToSpendPerDay)
-		assert.True(t, decimal.NewFromInt(1050).Equal(*budget.SafeToSpendPerDay), budget.SafeToSpendPerDay.String())
+		assert.True(t, decimal.NewFromInt(1750).Equal(*budget.SafeToSpendPerDay), budget.SafeToSpendPerDay.String())
 		assert.Equal(t, "2026-11-17", budget.PreviousPeriodStart)
 		assert.Equal(t, "2026-11-17", budget.PreviousPeriodEnd)
 		assert.True(t, decimal.Zero.Equal(budget.PreviousSpentToPoint), budget.PreviousSpentToPoint.String())

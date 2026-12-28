@@ -26,24 +26,6 @@ func (h *Handler) PriorityGroups(w http.ResponseWriter, r *http.Request) {
 	helper.RespondJSON(w, http.StatusOK, groups)
 }
 
-func (h *Handler) Remaining(w http.ResponseWriter, r *http.Request) {
-	userID, ok := helper.ResolveTargetUser(w, r)
-	if !ok {
-		return
-	}
-
-	slog.Debug("budget.Handler.Remaining: called", "user_id", userID)
-
-	result, err := h.service.Remaining(r.Context(), userID)
-	if err != nil {
-		slog.Error("budget.Handler.Remaining: failed", "error", err, "user_id", userID)
-		helper.RespondErrorJSON(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	helper.RespondJSON(w, http.StatusOK, result)
-}
-
 // MaxImportBytes caps an import body (coregateway ADR-0008).
 const MaxImportBytes = 25 << 20
 
