@@ -54,7 +54,8 @@ below), not to replace the container.
   that aren't in PHP. With neither, saving one answers 502 (ADR-0003).
 - **Two images:** `Dockerfile.corefinance-api` and
   `Dockerfile.corefinance-cron-worker`. Run `make migrate-up` before
-  deploying a new image; nothing migrates at start. Run one worker: on Compose
+  deploying a new image; nothing migrates at start, and an image (API or worker)
+  whose newest migration has not run exits and says which. Run one worker: on Compose
   it stays up, on k3s it is a CronJob with `--once`
   ([the k3s guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.4).
 

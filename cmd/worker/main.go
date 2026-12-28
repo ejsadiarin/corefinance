@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	schema "github.com/ejsadiarin/corefinance/internal/db"
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
 	"github.com/ejsadiarin/corefinance/internal/logger"
 	"github.com/ejsadiarin/corefinance/internal/materialize"
@@ -64,6 +65,10 @@ func buildPool() *pgxpool.Pool {
 	if err := pool.Ping(context.Background()); err != nil {
 		slog.Error("main.buildPool: unable to ping database", "error", err)
 		panic(err)
+	}
+	if err := schema.CheckVersion(context.Background(), pool); err != nil {
+		slog.Error("not starting", "error", err)
+		os.Exit(1)
 	}
 	return pool
 }
