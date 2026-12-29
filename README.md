@@ -164,6 +164,7 @@ All routes are under `/api/budget`, except the last two.
 | | `/remaining` | The current month's `/period-budget` in short: `total_income` (funded), `total_expense` (spent) and `remaining` (left, bills still due taken off) |
 | | `/export` | The budget part of a coregateway export, as JSON (`schemas/budget.v1.json`) |
 | | `/import` | Import a budget part, at most 25 MB; `?dry_run=true` only reports. Your own file keeps its ids, another account's is copied under ids derived for you |
+| | `/owner` | DELETE everything of the token's user: only the gateway can call it, for a user whose deletion is due, and it is safe to repeat (coregateway ADR-0011). A new table with a user column joins the list in `internal/erase/erase.go` |
 | | `/health` | Liveness: `{"status":"up"}`, never touches the database |
 | | `/ready` | Readiness: database ping + pool stats; 503 when the ping fails |
 

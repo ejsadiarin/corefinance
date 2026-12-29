@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/ejsadiarin/corefinance/internal/auth"
+	"github.com/ejsadiarin/corefinance/internal/erase"
 	"github.com/ejsadiarin/corefinance/internal/materialize"
 )
 
@@ -42,6 +43,8 @@ func (s *Server) RegisterRoutes() http.Handler {
 	r.Route("/api/budget", func(r chi.Router) {
 		r.Use(s.Verifier.Middleware)
 		r.Use(s.observeTimezone)
+		// A deleted user's data; the gateway only (coregateway#279).
+		r.Method(http.MethodDelete, "/owner", &erase.Handler{Pool: s.Pool})
 		// priority groups (reference data)
 		r.Get("/priority-groups", s.BudgetHandler.PriorityGroups)
 
