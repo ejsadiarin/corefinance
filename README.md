@@ -58,6 +58,8 @@ below), not to replace the container.
   whose newest migration has not run exits and says which. Run one worker: on Compose
   it stays up, on k3s it is a CronJob with `--once`
   ([the k3s guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.4).
+  To deploy a change to production: [coregateway's runbook](https://github.com/ejsadiarin/coregateway/blob/main/docs/runbooks/core-on-k3s.md)
+  (`scripts/deploy.sh "<why>" corefinance`, from that repository).
 
 The database is Postgres 18, in coregateway's own stack (`coredb`, port 5433;
 on Neon until 2026-11-30, which is where the owner role's name,
