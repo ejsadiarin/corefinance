@@ -17,6 +17,7 @@ import (
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
 	"github.com/ejsadiarin/corefinance/internal/helper"
 	"github.com/ejsadiarin/corefinance/internal/materialize"
+	"github.com/ejsadiarin/corefinance/internal/rates"
 )
 
 // sharePlan is the share change an edit carries, validated before the
@@ -208,7 +209,16 @@ func (s *Service) SetSharePaid(ctx context.Context, userID, expenseID, shareID u
 			if err != nil {
 				return err
 			}
-			conv, err := s.conversion(ctx, e.Currency, date, share.Amount)
+			// What the owner really paid per unit is what the friend owes
+			// (ADR-0007); otherwise the payment's own day has its rate.
+			var own *rates.Own
+			if e.OwnRate {
+				own = &rates.Own{Rate: &e.ExchangeRate}
+				if share.Amount.Equal(e.Amount) {
+					own = &rates.Own{AmountPHP: &e.AmountPhp}
+				}
+			}
+			conv, err := s.conversion(ctx, e.Currency, date, share.Amount, own)
 			if err != nil {
 				return err
 			}
@@ -220,6 +230,7 @@ func (s *Service) SetSharePaid(ctx context.Context, userID, expenseID, shareID u
 				ExchangeRate: conv.Rate,
 				AmountPhp:    conv.AmountPHP,
 				RateDate:     pgtype.Date{Time: conv.RateDate, Valid: true},
+				OwnRate:      conv.Own,
 				Description:  fmt.Sprintf("%s: reimbursement for %s", share.Name, e.Description),
 				Date:         helper.ToPgDate(date),
 				Priority:     e.Priority,

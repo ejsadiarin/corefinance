@@ -139,7 +139,7 @@ func TestEndExpenseRuleInFuture_ReportsNothing_Integration(t *testing.T) {
 	user := uuid.New()
 	rule, upd := weeklyExpenseRule(t, ctx, pool, s, user)
 
-	upd.EndDate = ptr("2026-12-31")
+	upd.EndDate = ptr(time.Now().AddDate(1, 0, 0).Format(time.DateOnly))
 	got, err := s.UpdateExpenseRule(ctx, rule.ID, user, upd)
 	require.NoError(t, err)
 	assert.Empty(t, got.StaleEntries)

@@ -33,12 +33,12 @@ func NewServiceWithRates(queries db.Querier, provider rates.Provider) *Service {
 	return &Service{queries: queries, rates: provider}
 }
 
-func (s *Service) conversion(ctx context.Context, currency, date string, amount decimal.Decimal) (rates.Conversion, error) {
+func (s *Service) conversion(ctx context.Context, currency, date string, amount decimal.Decimal, own *rates.Own) (rates.Conversion, error) {
 	d, err := time.Parse("2006-01-02", date)
 	if err != nil {
 		return rates.Conversion{}, fmt.Errorf("income date: %w", err)
 	}
-	return rates.Convert(ctx, s.rates, currency, d, amount)
+	return rates.ConvertOwn(ctx, s.rates, currency, d, amount, own)
 }
 
 // Create saves a new income, or, when req.ID is one the owner already holds,
@@ -61,7 +61,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		}
 	}
 	amount := decimal.NewFromFloat(req.Amount)
-	conv, err := s.conversion(ctx, req.Currency, req.Date, amount)
+	conv, err := s.conversion(ctx, req.Currency, req.Date, amount, req.OwnConversion)
 	if err != nil {
 		return db.Income{}, false, err
 	}
@@ -77,6 +77,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		ExchangeRate: conv.Rate,
 		AmountPhp:    conv.AmountPHP,
 		RateDate:     pgtype.Date{Time: conv.RateDate, Valid: true},
+		OwnRate:      conv.Own,
 		Description:  req.Description,
 		Notes:        helper.ToPgText(req.Notes),
 		Date:         helper.ToPgDate(req.Date),
@@ -120,6 +121,7 @@ func withID(id uuid.UUID, p db.CreateIncomeParams) db.CreateIncomeWithIDParams {
 		ExchangeRate:  p.ExchangeRate,
 		AmountPhp:     p.AmountPhp,
 		RateDate:      p.RateDate,
+		OwnRate:       p.OwnRate,
 		Description:   p.Description,
 		Notes:         p.Notes,
 		Date:          p.Date,
@@ -180,7 +182,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, params ListParams)
 // fields are the API names of an income's editable fields, each with its
 // own edit time (ADR-0004).
 var fields = []string{
-	"category_id", "amount", "currency", "description", "notes", "date",
+	"category_id", "amount", "currency", "own_conversion", "description", "notes", "date",
 	"time", "priority", "status", "source_rule_id",
 }
 
@@ -304,12 +306,24 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Incom
 		return db.UpdateIncomeParams{}, false, err
 	}
 
+	// A whole-record edit from a client that doesn't know the field leaves the
+	// owner's rate as it is; only one that names the field clears it.
+	var own *rates.Own
+	if (req.Carried != nil || req.OwnConversion != nil) && wins("own_conversion") {
+		own = req.OwnConversion
+		if own == nil {
+			own = &rates.Own{}
+		}
+	}
 	conv, err := rates.ConvertForUpdate(ctx, s.rates, rates.Existing{
-		Currency: existing.Currency,
-		Date:     existing.Date.Time,
-		Rate:     existing.ExchangeRate,
-		RateDate: existing.RateDate.Time,
-	}, p.Currency, p.Date.Time, p.Amount)
+		Currency:  existing.Currency,
+		Date:      existing.Date.Time,
+		Rate:      existing.ExchangeRate,
+		RateDate:  existing.RateDate.Time,
+		Amount:    existing.Amount,
+		AmountPHP: existing.AmountPhp,
+		Own:       existing.OwnRate,
+	}, p.Currency, p.Date.Time, p.Amount, own)
 	if err != nil {
 		return db.UpdateIncomeParams{}, false, err
 	}
@@ -317,6 +331,7 @@ func (s *Service) merge(ctx context.Context, userID uuid.UUID, existing db.Incom
 	p.ExchangeRate = conv.Rate
 	p.AmountPhp = conv.AmountPHP
 	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
+	p.OwnRate = conv.Own
 	p.FieldEditedAt = times.With(won, at)
 	return p, len(won) > 0, nil
 }

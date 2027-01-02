@@ -37,9 +37,9 @@ func (q *Queries) CheckSkippedExpense(ctx context.Context, arg CheckSkippedExpen
 }
 
 const createExpense = `-- name: CreateExpense :one
-INSERT INTO expenses (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16::jsonb, '{}'::jsonb))
-RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
+INSERT INTO expenses (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at, own_rate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16::jsonb, '{}'::jsonb), $17)
+RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate
 `
 
 type CreateExpenseParams struct {
@@ -59,6 +59,7 @@ type CreateExpenseParams struct {
 	SourceRuleID  pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"field_edited_at"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 }
 
 func (q *Queries) CreateExpense(ctx context.Context, arg CreateExpenseParams) (Expense, error) {
@@ -79,6 +80,7 @@ func (q *Queries) CreateExpense(ctx context.Context, arg CreateExpenseParams) (E
 		arg.SourceRuleID,
 		arg.OccurredAt,
 		arg.FieldEditedAt,
+		arg.OwnRate,
 	)
 	var i Expense
 	err := row.Scan(
@@ -103,15 +105,16 @@ func (q *Queries) CreateExpense(ctx context.Context, arg CreateExpenseParams) (E
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
 
 const createExpenseWithID = `-- name: CreateExpenseWithID :one
-INSERT INTO expenses (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE($17::jsonb, '{}'::jsonb))
+INSERT INTO expenses (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at, own_rate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE($17::jsonb, '{}'::jsonb), $18)
 ON CONFLICT (id) DO NOTHING
-RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
+RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate
 `
 
 type CreateExpenseWithIDParams struct {
@@ -132,6 +135,7 @@ type CreateExpenseWithIDParams struct {
 	SourceRuleID  pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"field_edited_at"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 }
 
 // A create with the web's id (ADR-0004). An id already taken inserts
@@ -156,6 +160,7 @@ func (q *Queries) CreateExpenseWithID(ctx context.Context, arg CreateExpenseWith
 		arg.SourceRuleID,
 		arg.OccurredAt,
 		arg.FieldEditedAt,
+		arg.OwnRate,
 	)
 	var i Expense
 	err := row.Scan(
@@ -180,6 +185,7 @@ func (q *Queries) CreateExpenseWithID(ctx context.Context, arg CreateExpenseWith
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
@@ -200,7 +206,7 @@ func (q *Queries) DeleteExpense(ctx context.Context, arg DeleteExpenseParams) er
 }
 
 const getExpense = `-- name: GetExpense :one
-SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
+SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, e.own_rate, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
 FROM expenses e
 LEFT JOIN expense_categories ec ON e.category_id = ec.id
 WHERE e.id = $1 AND e.user_id = $2
@@ -233,6 +239,7 @@ type GetExpenseRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -263,6 +270,7 @@ func (q *Queries) GetExpense(ctx context.Context, arg GetExpenseParams) (GetExpe
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 		&i.CategoryName,
 		&i.CategoryColor,
 		&i.CategoryIcon,
@@ -330,7 +338,7 @@ func (q *Queries) GetExpenseStatsByCategory(ctx context.Context, arg GetExpenseS
 }
 
 const getOwnExpense = `-- name: GetOwnExpense :one
-SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM expenses
+SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate FROM expenses
 WHERE id = $1 AND user_id = $2
 `
 
@@ -364,12 +372,13 @@ func (q *Queries) GetOwnExpense(ctx context.Context, arg GetOwnExpenseParams) (E
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
 
 const getOwnExpenseForUpdate = `-- name: GetOwnExpenseForUpdate :one
-SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM expenses
+SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate FROM expenses
 WHERE id = $1 AND user_id = $2
 FOR UPDATE
 `
@@ -406,6 +415,7 @@ func (q *Queries) GetOwnExpenseForUpdate(ctx context.Context, arg GetOwnExpenseF
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
@@ -434,7 +444,7 @@ func (q *Queries) GetTotalExpensesByDateRange(ctx context.Context, arg GetTotalE
 }
 
 const listAllExpensesByUser = `-- name: ListAllExpensesByUser :many
-SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM expenses
+SELECT id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate FROM expenses
 WHERE user_id = $1
 ORDER BY expense_date DESC, occurred_at DESC NULLS LAST, created_at DESC
 `
@@ -470,6 +480,7 @@ func (q *Queries) ListAllExpensesByUser(ctx context.Context, userID uuid.UUID) (
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 		); err != nil {
 			return nil, err
 		}
@@ -482,7 +493,7 @@ func (q *Queries) ListAllExpensesByUser(ctx context.Context, userID uuid.UUID) (
 }
 
 const listExpenses = `-- name: ListExpenses :many
-SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
+SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, e.own_rate, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
 FROM expenses e
 LEFT JOIN expense_categories ec ON e.category_id = ec.id
 WHERE e.user_id = $1
@@ -528,6 +539,7 @@ type ListExpensesRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -573,6 +585,7 @@ func (q *Queries) ListExpenses(ctx context.Context, arg ListExpensesParams) ([]L
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 			&i.CategoryName,
 			&i.CategoryColor,
 			&i.CategoryIcon,
@@ -588,7 +601,7 @@ func (q *Queries) ListExpenses(ctx context.Context, arg ListExpensesParams) ([]L
 }
 
 const listExpensesByIDs = `-- name: ListExpensesByIDs :many
-SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
+SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, e.own_rate, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
 FROM expenses e
 LEFT JOIN expense_categories ec ON e.category_id = ec.id
 WHERE e.user_id = $1 AND e.id = ANY($2::uuid[])
@@ -622,6 +635,7 @@ type ListExpensesByIDsRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -660,6 +674,7 @@ func (q *Queries) ListExpensesByIDs(ctx context.Context, arg ListExpensesByIDsPa
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 			&i.CategoryName,
 			&i.CategoryColor,
 			&i.CategoryIcon,
@@ -675,7 +690,7 @@ func (q *Queries) ListExpensesByIDs(ctx context.Context, arg ListExpensesByIDsPa
 }
 
 const searchExpenses = `-- name: SearchExpenses :many
-SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
+SELECT e.id, e.user_id, e.category_id, e.amount, e.currency, e.description, e.notes, e.expense_date, e.priority, e.status, e.is_debt, e.source_rule_id, e.created_at, e.updated_at, e.user_edited_at, e.txid, e.exchange_rate, e.amount_php, e.rate_date, e.occurred_at, e.field_edited_at, e.own_rate, ec.name AS category_name, ec.color AS category_color, ec.icon AS category_icon
 FROM expenses e
 LEFT JOIN expense_categories ec ON e.category_id = ec.id
 WHERE e.user_id = $1
@@ -713,6 +728,7 @@ type SearchExpensesRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -754,6 +770,7 @@ func (q *Queries) SearchExpenses(ctx context.Context, arg SearchExpensesParams) 
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 			&i.CategoryName,
 			&i.CategoryColor,
 			&i.CategoryIcon,
@@ -791,16 +808,16 @@ func (q *Queries) SkipExpense(ctx context.Context, arg SkipExpenseParams) error 
 const updateExpense = `-- name: UpdateExpense :one
 UPDATE expenses
 SET category_id = $1, amount = $2, currency = $3,
-    exchange_rate = $4, amount_php = $5, rate_date = $6,
-    description = $7, notes = $8, expense_date = $9,
-    priority = $10, status = $11,
-    is_debt = $12, source_rule_id = $13, occurred_at = $14,
+    exchange_rate = $4, amount_php = $5, rate_date = $6, own_rate = $7,
+    description = $8, notes = $9, expense_date = $10,
+    priority = $11, status = $12,
+    is_debt = $13, source_rule_id = $14, occurred_at = $15,
     updated_at = now(), user_edited_at = now(),
-    field_edited_at = $15
-WHERE id = $16 AND user_id = $17
-  AND field_edited_at = $18
-  AND updated_at IS NOT DISTINCT FROM $19
-RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
+    field_edited_at = $16
+WHERE id = $17 AND user_id = $18
+  AND field_edited_at = $19
+  AND updated_at IS NOT DISTINCT FROM $20
+RETURNING id, user_id, category_id, amount, currency, description, notes, expense_date, priority, status, is_debt, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate
 `
 
 type UpdateExpenseParams struct {
@@ -810,6 +827,7 @@ type UpdateExpenseParams struct {
 	ExchangeRate      decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
 	AmountPhp         decimal.Decimal    `db:"amount_php" json:"amount_php"`
 	RateDate          pgtype.Date        `db:"rate_date" json:"rate_date"`
+	OwnRate           bool               `db:"own_rate" json:"own_rate"`
 	Description       string             `db:"description" json:"description"`
 	Notes             pgtype.Text        `db:"notes" json:"notes"`
 	ExpenseDate       pgtype.Date        `db:"expense_date" json:"expense_date"`
@@ -837,6 +855,7 @@ func (q *Queries) UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (E
 		arg.ExchangeRate,
 		arg.AmountPhp,
 		arg.RateDate,
+		arg.OwnRate,
 		arg.Description,
 		arg.Notes,
 		arg.ExpenseDate,
@@ -874,6 +893,7 @@ func (q *Queries) UpdateExpense(ctx context.Context, arg UpdateExpenseParams) (E
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }

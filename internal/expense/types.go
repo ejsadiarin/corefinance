@@ -5,6 +5,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	db "github.com/ejsadiarin/corefinance/internal/db/sqlc"
+	"github.com/ejsadiarin/corefinance/internal/rates"
 )
 
 type CreateRequest struct {
@@ -13,13 +14,16 @@ type CreateRequest struct {
 	EditedAt *string `json:"edited_at,omitempty"`
 	// ID is the web's pick for the new record (ADR-0004); absent, the
 	// service picks one.
-	ID          *string `json:"id,omitempty"`
-	CategoryID  *string `json:"category_id,omitempty"`
-	Amount      float64 `json:"amount"`
-	Currency    string  `json:"currency"`
-	Description string  `json:"description"`
-	Notes       *string `json:"notes,omitempty"`
-	ExpenseDate string  `json:"expense_date"`
+	ID         *string `json:"id,omitempty"`
+	CategoryID *string `json:"category_id,omitempty"`
+	Amount     float64 `json:"amount"`
+	Currency   string  `json:"currency"`
+	// OwnConversion is the pesos that really changed hands, or the rate the
+	// owner got, for a currency other than PHP (ADR-0007).
+	OwnConversion *rates.Own `json:"own_conversion,omitempty"`
+	Description   string     `json:"description"`
+	Notes         *string    `json:"notes,omitempty"`
+	ExpenseDate   string     `json:"expense_date"`
 	// Time is when on ExpenseDate it happened, HH:mm in the owner's zone;
 	// absent for a record without a time (#28).
 	Time         *string `json:"time,omitempty"`
@@ -78,13 +82,17 @@ type UpdateRequest struct {
 	// Carried names the fields the write carries, by their JSON names; the
 	// rest are untouched. Nil means every field, absent ones as empty: a
 	// whole-record edit, as a write without edited_at always is.
-	Carried     map[string]bool `json:"-"`
-	CategoryID  *string         `json:"category_id,omitempty"`
-	Amount      float64         `json:"amount"`
-	Currency    string          `json:"currency"`
-	Description string          `json:"description"`
-	Notes       *string         `json:"notes,omitempty"`
-	ExpenseDate string          `json:"expense_date"`
+	Carried    map[string]bool `json:"-"`
+	CategoryID *string         `json:"category_id,omitempty"`
+	Amount     float64         `json:"amount"`
+	Currency   string          `json:"currency"`
+	// OwnConversion is the pesos that really changed hands, or the rate the
+	// owner got, for a currency other than PHP (ADR-0007). Carried and
+	// empty, the record goes back to the provider's rate.
+	OwnConversion *rates.Own `json:"own_conversion,omitempty"`
+	Description   string     `json:"description"`
+	Notes         *string    `json:"notes,omitempty"`
+	ExpenseDate   string     `json:"expense_date"`
 	// Time is when on ExpenseDate it happened, HH:mm in the owner's zone;
 	// absent for a record without a time (#28).
 	Time         *string `json:"time,omitempty"`

@@ -63,7 +63,7 @@ func seedBudget(t *testing.T, pool *pgxpool.Pool, owner uuid.UUID) (ruleID uuid.
 		UserID: owner, Amount: decimal.NewFromInt(10), Currency: "USD",
 		ExchangeRate: decimal.RequireFromString("58.5"), AmountPhp: decimal.RequireFromString("585.00"),
 		RateDate: day("2026-11-23"), Description: "app", ExpenseDate: day("2026-11-24"), Priority: "want",
-		Status: "posted", IsDebt: true,
+		Status: "posted", IsDebt: true, OwnRate: true,
 	})
 	require.NoError(t, err)
 	require.NoError(t, q.AddTagToExpense(ctx, db.AddTagToExpenseParams{ExpenseID: usd.ID, TagID: tag.ID}))
@@ -159,6 +159,9 @@ func TestBudgetPart_ImportIntoAnEmptyOwner_Integration(t *testing.T) {
 	again, err := svc.Export(ctx, target)
 	require.NoError(t, err)
 	assert.Equal(t, part.Data, again.Data, "the same rows, ids, tags and rule state")
+	var own int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM expenses WHERE user_id = $1 AND own_rate`, target).Scan(&own))
+	assert.Equal(t, 1, own, "the owner's own rate comes with it (ADR-0007)")
 
 	var nextDue pgtype.Timestamptz
 	require.NoError(t, pool.QueryRow(ctx, `SELECT next_due_at FROM rules WHERE id = $1`, ruleID).Scan(&nextDue))

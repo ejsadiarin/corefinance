@@ -136,15 +136,18 @@ type PartRecord struct {
 	ExchangeRate decimal.Decimal `json:"exchange_rate"`
 	AmountPHP    decimal.Decimal `json:"amount_php"`
 	RateDate     *string         `json:"rate_date"`
-	Date         string          `json:"date"`
-	OccurredAt   *time.Time      `json:"occurred_at"`
-	Category     *string         `json:"category"`
-	Priority     string          `json:"priority"`
-	Status       string          `json:"status"`
-	RuleID       *uuid.UUID      `json:"rule_id"`
-	EditedAt     *time.Time      `json:"edited_at"`
-	Tags         []uuid.UUID     `json:"tags"`
-	CreatedAt    *time.Time      `json:"created_at,omitempty"`
+	// OwnRate marks a conversion the owner set themselves (ADR-0007); absent
+	// in a file from before it.
+	OwnRate    bool        `json:"own_rate,omitempty"`
+	Date       string      `json:"date"`
+	OccurredAt *time.Time  `json:"occurred_at"`
+	Category   *string     `json:"category"`
+	Priority   string      `json:"priority"`
+	Status     string      `json:"status"`
+	RuleID     *uuid.UUID  `json:"rule_id"`
+	EditedAt   *time.Time  `json:"edited_at"`
+	Tags       []uuid.UUID `json:"tags"`
+	CreatedAt  *time.Time  `json:"created_at,omitempty"`
 }
 
 type PartExpense struct {
@@ -271,7 +274,7 @@ func partExpense(e db.Expense, cat *string, tags []uuid.UUID, shares []PartShare
 	return PartExpense{
 		PartRecord: PartRecord{
 			ID: e.ID, Description: e.Description, Notes: text(e.Notes), Amount: e.Amount, Currency: e.Currency,
-			ExchangeRate: e.ExchangeRate, AmountPHP: e.AmountPhp, RateDate: optDate(e.RateDate),
+			ExchangeRate: e.ExchangeRate, AmountPHP: e.AmountPhp, RateDate: optDate(e.RateDate), OwnRate: e.OwnRate,
 			Date: date(e.ExpenseDate), OccurredAt: stamp(e.OccurredAt), Category: cat, Priority: e.Priority,
 			Status: e.Status, RuleID: optUUID(e.SourceRuleID), EditedAt: stamp(e.UserEditedAt),
 			Tags: nonNil(tags), CreatedAt: stamp(e.CreatedAt),
@@ -296,7 +299,7 @@ func partShares(rows []db.ExpenseShare) []PartShare {
 func partIncome(i db.Income, cat *string, tags []uuid.UUID) PartIncome {
 	return PartIncome{PartRecord: PartRecord{
 		ID: i.ID, Description: i.Description, Notes: text(i.Notes), Amount: i.Amount, Currency: i.Currency,
-		ExchangeRate: i.ExchangeRate, AmountPHP: i.AmountPhp, RateDate: optDate(i.RateDate),
+		ExchangeRate: i.ExchangeRate, AmountPHP: i.AmountPhp, RateDate: optDate(i.RateDate), OwnRate: i.OwnRate,
 		Date: date(i.Date), OccurredAt: stamp(i.OccurredAt), Category: cat, Priority: i.Priority,
 		Status: i.Status, RuleID: optUUID(i.SourceRuleID), EditedAt: stamp(i.UserEditedAt),
 		Tags: nonNil(tags), CreatedAt: stamp(i.CreatedAt),

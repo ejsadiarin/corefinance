@@ -1,6 +1,6 @@
 # Multi-currency records with fixed rates; PHP reports
 
-> Decision 2 changed in [ADR-0006](0006-live-rates-for-today.md): records dated today or later use a live rate.
+> Decision 2 changed in [ADR-0006](0006-live-rates-for-today.md): records dated today or later use a live rate. Decision 3 gained an exception in [ADR-0007](0007-own-rates.md): the owner can set a record's conversion themselves.
 >
 > The consequence for rules changed on 2026-12-28 (coregateway#267): an outage no longer stalls the owner's whole pass. Only the rule with no rate waits, at the first date without one; the owner's other rules are filled and committed, and saving one of them works. Saving a rule whose own due entry has no rate still fails with 502. On k3s the worker ran once a day, so "the next retry" was a day away; it now runs every hour.
 

@@ -74,7 +74,7 @@ func RespondServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &clientErr):
 		RespondErrorJSON(w, clientErr.Status, clientErr.Message)
-	case errors.Is(err, rates.ErrUnsupportedCurrency):
+	case errors.Is(err, rates.ErrUnsupportedCurrency), errors.Is(err, rates.ErrBadOwn):
 		RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, rates.ErrRateUnavailable):
 		RespondErrorJSON(w, http.StatusBadGateway, err.Error())

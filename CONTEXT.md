@@ -90,6 +90,10 @@ _Avoid_: gross amount, foreign amount
 The PHP value of one unit of a record's original currency on its rate date.
 _Avoid_: conversion rate, FX rate
 
+**Own rate**:
+An exchange rate the owner set on a record themselves: what a money changer gave, or what a card charged, fees and taxes included. They give the pesos or the rate, and the other follows. It stays through a new date or amount, and ends with a new currency (ADR-0007).
+_Avoid_: custom rate, manual rate, override
+
 **Live rate**:
 The exchange rate now, fetched every hour. A record dated today or later is fixed at it when saved (ADR-0006).
 _Avoid_: real-time rate, spot rate
@@ -99,7 +103,7 @@ The date of the exchange rate a record uses. For a record saved on its own day, 
 _Avoid_: effective date, conversion date
 
 **PHP amount**:
-The original amount converted at the exchange rate and rounded to centavos, fixed when the record is saved.
+The original amount converted at the exchange rate and rounded to centavos, fixed when the record is saved. With an own rate, the pesos the owner gave, exactly.
 _Avoid_: converted amount, local amount
 
 **Money on hand**:

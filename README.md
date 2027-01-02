@@ -211,6 +211,12 @@ fetched every hour; a past date uses the ECB's rate of that date, from
 frankfurter.dev, which also answers when the live source can't (ADR-0006).
 `POST /rates/refresh` fetches the live rates at once.
 
+When the real conversion was different (a money changer's rate, a card charge
+with its fees), send `own_conversion` on the create or edit:
+`{"amount_php": 5980}` for the pesos that changed hands, or `{"rate": 59.8}`.
+The record then answers `own_rate: true` and keeps that conversion through a new
+date; `{}` goes back to the provider's rate (ADR-0007).
+
 ## Offline writes
 
 Creates take the web's own `id`, so a resend answers with the record already

@@ -37,9 +37,9 @@ func (q *Queries) CheckSkippedIncome(ctx context.Context, arg CheckSkippedIncome
 }
 
 const createIncome = `-- name: CreateIncome :one
-INSERT INTO incomes (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at, field_edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::jsonb, '{}'::jsonb))
-RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
+INSERT INTO incomes (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at, field_edited_at, own_rate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::jsonb, '{}'::jsonb), $16)
+RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate
 `
 
 type CreateIncomeParams struct {
@@ -58,6 +58,7 @@ type CreateIncomeParams struct {
 	SourceRuleID  pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"field_edited_at"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 }
 
 func (q *Queries) CreateIncome(ctx context.Context, arg CreateIncomeParams) (Income, error) {
@@ -77,6 +78,7 @@ func (q *Queries) CreateIncome(ctx context.Context, arg CreateIncomeParams) (Inc
 		arg.SourceRuleID,
 		arg.OccurredAt,
 		arg.FieldEditedAt,
+		arg.OwnRate,
 	)
 	var i Income
 	err := row.Scan(
@@ -100,15 +102,16 @@ func (q *Queries) CreateIncome(ctx context.Context, arg CreateIncomeParams) (Inc
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
 
 const createIncomeWithID = `-- name: CreateIncomeWithID :one
-INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at, field_edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16::jsonb, '{}'::jsonb))
+INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, date, priority, status, source_rule_id, occurred_at, field_edited_at, own_rate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16::jsonb, '{}'::jsonb), $17)
 ON CONFLICT (id) DO NOTHING
-RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
+RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate
 `
 
 type CreateIncomeWithIDParams struct {
@@ -128,6 +131,7 @@ type CreateIncomeWithIDParams struct {
 	SourceRuleID  pgtype.UUID        `db:"source_rule_id" json:"source_rule_id"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"field_edited_at"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 }
 
 // A create with the web's id (ADR-0004). An id already taken inserts
@@ -151,6 +155,7 @@ func (q *Queries) CreateIncomeWithID(ctx context.Context, arg CreateIncomeWithID
 		arg.SourceRuleID,
 		arg.OccurredAt,
 		arg.FieldEditedAt,
+		arg.OwnRate,
 	)
 	var i Income
 	err := row.Scan(
@@ -174,6 +179,7 @@ func (q *Queries) CreateIncomeWithID(ctx context.Context, arg CreateIncomeWithID
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
@@ -194,7 +200,7 @@ func (q *Queries) DeleteIncome(ctx context.Context, arg DeleteIncomeParams) erro
 }
 
 const getIncome = `-- name: GetIncome :one
-SELECT i.id, i.user_id, i.category_id, i.amount, i.currency, i.description, i.notes, i.date, i.priority, i.status, i.source_rule_id, i.created_at, i.updated_at, i.user_edited_at, i.txid, i.exchange_rate, i.amount_php, i.rate_date, i.occurred_at, i.field_edited_at, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
+SELECT i.id, i.user_id, i.category_id, i.amount, i.currency, i.description, i.notes, i.date, i.priority, i.status, i.source_rule_id, i.created_at, i.updated_at, i.user_edited_at, i.txid, i.exchange_rate, i.amount_php, i.rate_date, i.occurred_at, i.field_edited_at, i.own_rate, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
 FROM incomes i
 LEFT JOIN income_categories ic ON i.category_id = ic.id
 WHERE i.id = $1 AND i.user_id = $2
@@ -226,6 +232,7 @@ type GetIncomeRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -255,6 +262,7 @@ func (q *Queries) GetIncome(ctx context.Context, arg GetIncomeParams) (GetIncome
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 		&i.CategoryName,
 		&i.CategoryColor,
 		&i.CategoryIcon,
@@ -263,7 +271,7 @@ func (q *Queries) GetIncome(ctx context.Context, arg GetIncomeParams) (GetIncome
 }
 
 const getIncomeOccurrences = `-- name: GetIncomeOccurrences :many
-SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM incomes
+SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate FROM incomes
 WHERE user_id = $1
   AND source_rule_id IS NOT NULL
   AND ($2::date IS NULL OR date >= $2)
@@ -309,6 +317,7 @@ func (q *Queries) GetIncomeOccurrences(ctx context.Context, arg GetIncomeOccurre
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 		); err != nil {
 			return nil, err
 		}
@@ -321,7 +330,7 @@ func (q *Queries) GetIncomeOccurrences(ctx context.Context, arg GetIncomeOccurre
 }
 
 const getOwnIncome = `-- name: GetOwnIncome :one
-SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM incomes
+SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate FROM incomes
 WHERE id = $1 AND user_id = $2
 `
 
@@ -354,6 +363,7 @@ func (q *Queries) GetOwnIncome(ctx context.Context, arg GetOwnIncomeParams) (Inc
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }
@@ -381,7 +391,7 @@ func (q *Queries) GetTotalIncomesByDateRange(ctx context.Context, arg GetTotalIn
 }
 
 const listAllIncomesByUser = `-- name: ListAllIncomesByUser :many
-SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at FROM incomes
+SELECT id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate FROM incomes
 WHERE user_id = $1
 ORDER BY date DESC, occurred_at DESC NULLS LAST, created_at DESC
 `
@@ -416,6 +426,7 @@ func (q *Queries) ListAllIncomesByUser(ctx context.Context, userID uuid.UUID) ([
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 		); err != nil {
 			return nil, err
 		}
@@ -428,7 +439,7 @@ func (q *Queries) ListAllIncomesByUser(ctx context.Context, userID uuid.UUID) ([
 }
 
 const listIncomes = `-- name: ListIncomes :many
-SELECT i.id, i.user_id, i.category_id, i.amount, i.currency, i.description, i.notes, i.date, i.priority, i.status, i.source_rule_id, i.created_at, i.updated_at, i.user_edited_at, i.txid, i.exchange_rate, i.amount_php, i.rate_date, i.occurred_at, i.field_edited_at, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
+SELECT i.id, i.user_id, i.category_id, i.amount, i.currency, i.description, i.notes, i.date, i.priority, i.status, i.source_rule_id, i.created_at, i.updated_at, i.user_edited_at, i.txid, i.exchange_rate, i.amount_php, i.rate_date, i.occurred_at, i.field_edited_at, i.own_rate, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
 FROM incomes i
 LEFT JOIN income_categories ic ON i.category_id = ic.id
 WHERE i.user_id = $1
@@ -471,6 +482,7 @@ type ListIncomesRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -514,6 +526,7 @@ func (q *Queries) ListIncomes(ctx context.Context, arg ListIncomesParams) ([]Lis
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 			&i.CategoryName,
 			&i.CategoryColor,
 			&i.CategoryIcon,
@@ -529,7 +542,7 @@ func (q *Queries) ListIncomes(ctx context.Context, arg ListIncomesParams) ([]Lis
 }
 
 const listIncomesByIDs = `-- name: ListIncomesByIDs :many
-SELECT i.id, i.user_id, i.category_id, i.amount, i.currency, i.description, i.notes, i.date, i.priority, i.status, i.source_rule_id, i.created_at, i.updated_at, i.user_edited_at, i.txid, i.exchange_rate, i.amount_php, i.rate_date, i.occurred_at, i.field_edited_at, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
+SELECT i.id, i.user_id, i.category_id, i.amount, i.currency, i.description, i.notes, i.date, i.priority, i.status, i.source_rule_id, i.created_at, i.updated_at, i.user_edited_at, i.txid, i.exchange_rate, i.amount_php, i.rate_date, i.occurred_at, i.field_edited_at, i.own_rate, ic.name AS category_name, ic.color AS category_color, ic.icon AS category_icon
 FROM incomes i
 LEFT JOIN income_categories ic ON i.category_id = ic.id
 WHERE i.user_id = $1 AND i.id = ANY($2::uuid[])
@@ -562,6 +575,7 @@ type ListIncomesByIDsRow struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 	CategoryName  pgtype.Text        `db:"category_name" json:"category_name"`
 	CategoryColor pgtype.Text        `db:"category_color" json:"category_color"`
 	CategoryIcon  pgtype.Text        `db:"category_icon" json:"category_icon"`
@@ -599,6 +613,7 @@ func (q *Queries) ListIncomesByIDs(ctx context.Context, arg ListIncomesByIDsPara
 			&i.RateDate,
 			&i.OccurredAt,
 			&i.FieldEditedAt,
+			&i.OwnRate,
 			&i.CategoryName,
 			&i.CategoryColor,
 			&i.CategoryIcon,
@@ -636,16 +651,16 @@ func (q *Queries) SkipIncome(ctx context.Context, arg SkipIncomeParams) error {
 const updateIncome = `-- name: UpdateIncome :one
 UPDATE incomes
 SET category_id = $1, amount = $2, currency = $3,
-    exchange_rate = $4, amount_php = $5, rate_date = $6,
-    description = $7, notes = $8, date = $9,
-    priority = $10, status = $11,
-    source_rule_id = $12, occurred_at = $13,
+    exchange_rate = $4, amount_php = $5, rate_date = $6, own_rate = $7,
+    description = $8, notes = $9, date = $10,
+    priority = $11, status = $12,
+    source_rule_id = $13, occurred_at = $14,
     updated_at = now(), user_edited_at = now(),
-    field_edited_at = $14
-WHERE id = $15 AND user_id = $16
-  AND field_edited_at = $17
-  AND updated_at IS NOT DISTINCT FROM $18
-RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at
+    field_edited_at = $15
+WHERE id = $16 AND user_id = $17
+  AND field_edited_at = $18
+  AND updated_at IS NOT DISTINCT FROM $19
+RETURNING id, user_id, category_id, amount, currency, description, notes, date, priority, status, source_rule_id, created_at, updated_at, user_edited_at, txid, exchange_rate, amount_php, rate_date, occurred_at, field_edited_at, own_rate
 `
 
 type UpdateIncomeParams struct {
@@ -655,6 +670,7 @@ type UpdateIncomeParams struct {
 	ExchangeRate      decimal.Decimal    `db:"exchange_rate" json:"exchange_rate"`
 	AmountPhp         decimal.Decimal    `db:"amount_php" json:"amount_php"`
 	RateDate          pgtype.Date        `db:"rate_date" json:"rate_date"`
+	OwnRate           bool               `db:"own_rate" json:"own_rate"`
 	Description       string             `db:"description" json:"description"`
 	Notes             pgtype.Text        `db:"notes" json:"notes"`
 	Date              pgtype.Date        `db:"date" json:"date"`
@@ -681,6 +697,7 @@ func (q *Queries) UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Inc
 		arg.ExchangeRate,
 		arg.AmountPhp,
 		arg.RateDate,
+		arg.OwnRate,
 		arg.Description,
 		arg.Notes,
 		arg.Date,
@@ -716,6 +733,7 @@ func (q *Queries) UpdateIncome(ctx context.Context, arg UpdateIncomeParams) (Inc
 		&i.RateDate,
 		&i.OccurredAt,
 		&i.FieldEditedAt,
+		&i.OwnRate,
 	)
 	return i, err
 }

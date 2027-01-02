@@ -64,12 +64,12 @@ func (s *Service) inTx(ctx context.Context, fn func(db.Querier) error) error {
 	return tx.Commit(ctx)
 }
 
-func (s *Service) conversion(ctx context.Context, currency, date string, amount decimal.Decimal) (rates.Conversion, error) {
+func (s *Service) conversion(ctx context.Context, currency, date string, amount decimal.Decimal, own *rates.Own) (rates.Conversion, error) {
 	d, err := time.Parse("2006-01-02", date)
 	if err != nil {
 		return rates.Conversion{}, fmt.Errorf("expense date: %w", err)
 	}
-	return rates.Convert(ctx, s.rates, currency, d, amount)
+	return rates.ConvertOwn(ctx, s.rates, currency, d, amount, own)
 }
 
 // Create saves a new expense, or, when req.ID is one the owner already holds,
@@ -96,7 +96,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 	if err != nil {
 		return db.Expense{}, false, err
 	}
-	conv, err := s.conversion(ctx, req.Currency, req.ExpenseDate, amount)
+	conv, err := s.conversion(ctx, req.Currency, req.ExpenseDate, amount, req.OwnConversion)
 	if err != nil {
 		return db.Expense{}, false, err
 	}
@@ -112,6 +112,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, req CreateReques
 		ExchangeRate: conv.Rate,
 		AmountPhp:    conv.AmountPHP,
 		RateDate:     pgtype.Date{Time: conv.RateDate, Valid: true},
+		OwnRate:      conv.Own,
 		Description:  req.Description,
 		Notes:        helper.ToPgText(req.Notes),
 		ExpenseDate:  helper.ToPgDate(req.ExpenseDate),
@@ -172,6 +173,7 @@ func withID(id uuid.UUID, p db.CreateExpenseParams) db.CreateExpenseWithIDParams
 		ExchangeRate:  p.ExchangeRate,
 		AmountPhp:     p.AmountPhp,
 		RateDate:      p.RateDate,
+		OwnRate:       p.OwnRate,
 		Description:   p.Description,
 		Notes:         p.Notes,
 		ExpenseDate:   p.ExpenseDate,
@@ -316,7 +318,7 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, params SearchPar
 // fields are the API names of an expense's editable fields, each with its
 // own edit time (ADR-0004).
 var fields = []string{
-	"category_id", "amount", "currency", "description", "notes", "expense_date",
+	"category_id", "amount", "currency", "own_conversion", "description", "notes", "expense_date",
 	"time", "priority", "status", "is_debt", "source_rule_id", "shares",
 }
 
@@ -458,12 +460,24 @@ func (s *Service) merge(ctx context.Context, q db.Querier, userID uuid.UUID, exi
 		return db.UpdateExpenseParams{}, false, sharePlan{}, err
 	}
 
+	// A whole-record edit from a client that doesn't know the field leaves the
+	// owner's rate as it is; only one that names the field clears it.
+	var own *rates.Own
+	if (req.Carried != nil || req.OwnConversion != nil) && wins("own_conversion") {
+		own = req.OwnConversion
+		if own == nil {
+			own = &rates.Own{}
+		}
+	}
 	conv, err := rates.ConvertForUpdate(ctx, s.rates, rates.Existing{
-		Currency: existing.Currency,
-		Date:     existing.ExpenseDate.Time,
-		Rate:     existing.ExchangeRate,
-		RateDate: existing.RateDate.Time,
-	}, p.Currency, p.ExpenseDate.Time, p.Amount)
+		Currency:  existing.Currency,
+		Date:      existing.ExpenseDate.Time,
+		Rate:      existing.ExchangeRate,
+		RateDate:  existing.RateDate.Time,
+		Amount:    existing.Amount,
+		AmountPHP: existing.AmountPhp,
+		Own:       existing.OwnRate,
+	}, p.Currency, p.ExpenseDate.Time, p.Amount, own)
 	if err != nil {
 		return db.UpdateExpenseParams{}, false, sharePlan{}, err
 	}
@@ -471,6 +485,7 @@ func (s *Service) merge(ctx context.Context, q db.Querier, userID uuid.UUID, exi
 	p.ExchangeRate = conv.Rate
 	p.AmountPhp = conv.AmountPHP
 	p.RateDate = pgtype.Date{Time: conv.RateDate, Valid: true}
+	p.OwnRate = conv.Own
 
 	sharesCarried := req.Carried == nil || req.Carried["shares"]
 	sharesWon := req.Shares != nil && sharesCarried && times.Wins("shares", at)

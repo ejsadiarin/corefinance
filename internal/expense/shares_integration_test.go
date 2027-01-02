@@ -193,7 +193,7 @@ func TestSetSharePaid_CreatesAndDeletesTheReimbursement_Integration(t *testing.T
 		&income.ID, &income.UserID, &income.CategoryID, &income.Amount, &income.Currency, &income.Description,
 		&income.Notes, &income.Date, &income.Priority, &income.Status, &income.SourceRuleID, &income.CreatedAt,
 		&income.UpdatedAt, &income.UserEditedAt, &income.Txid, &income.ExchangeRate, &income.AmountPhp,
-		&income.RateDate, &income.OccurredAt, &income.FieldEditedAt))
+		&income.RateDate, &income.OccurredAt, &income.FieldEditedAt, &income.OwnRate))
 	assert.Equal(t, category.Reimbursement, uuid.UUID(income.CategoryID.Bytes))
 	assert.True(t, decimal.NewFromInt(60).Equal(income.Amount))
 	assert.Equal(t, "2026-11-21", income.Date.Time.Format("2006-01-02"))

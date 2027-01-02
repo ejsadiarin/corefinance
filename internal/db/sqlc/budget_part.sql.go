@@ -16,11 +16,12 @@ import (
 const importExpense = `-- name: ImportExpense :execrows
 INSERT INTO expenses (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date,
                       description, notes, expense_date, priority, status, is_debt, source_rule_id,
-                      user_edited_at, occurred_at, created_at)
+                      user_edited_at, occurred_at, created_at, own_rate)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9,
         $10, $11, $12, $13, $14,
-        $15, $16, $17, COALESCE($18::timestamptz, now()))
+        $15, $16, $17, COALESCE($18::timestamptz, now()),
+        $19)
 ON CONFLICT DO NOTHING
 `
 
@@ -43,6 +44,7 @@ type ImportExpenseParams struct {
 	UserEditedAt pgtype.Timestamptz `db:"user_edited_at" json:"user_edited_at"`
 	OccurredAt   pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	OwnRate      bool               `db:"own_rate" json:"own_rate"`
 }
 
 // Also skips an entry whose rule already has one on that date for the owner.
@@ -66,6 +68,7 @@ func (q *Queries) ImportExpense(ctx context.Context, arg ImportExpenseParams) (i
 		arg.UserEditedAt,
 		arg.OccurredAt,
 		arg.CreatedAt,
+		arg.OwnRate,
 	)
 	if err != nil {
 		return 0, err
@@ -76,11 +79,12 @@ func (q *Queries) ImportExpense(ctx context.Context, arg ImportExpenseParams) (i
 const importIncome = `-- name: ImportIncome :execrows
 INSERT INTO incomes (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date,
                      description, notes, date, priority, status, source_rule_id,
-                     user_edited_at, occurred_at, created_at)
+                     user_edited_at, occurred_at, created_at, own_rate)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9,
         $10, $11, $12, $13,
-        $14, $15, $16, COALESCE($17::timestamptz, now()))
+        $14, $15, $16, COALESCE($17::timestamptz, now()),
+        $18)
 ON CONFLICT DO NOTHING
 `
 
@@ -102,6 +106,7 @@ type ImportIncomeParams struct {
 	UserEditedAt pgtype.Timestamptz `db:"user_edited_at" json:"user_edited_at"`
 	OccurredAt   pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	CreatedAt    pgtype.Timestamptz `db:"created_at" json:"created_at"`
+	OwnRate      bool               `db:"own_rate" json:"own_rate"`
 }
 
 func (q *Queries) ImportIncome(ctx context.Context, arg ImportIncomeParams) (int64, error) {
@@ -123,6 +128,7 @@ func (q *Queries) ImportIncome(ctx context.Context, arg ImportIncomeParams) (int
 		arg.UserEditedAt,
 		arg.OccurredAt,
 		arg.CreatedAt,
+		arg.OwnRate,
 	)
 	if err != nil {
 		return 0, err

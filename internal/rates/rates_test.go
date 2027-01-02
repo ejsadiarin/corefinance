@@ -70,7 +70,7 @@ func TestConvertForUpdateReusesTheFixedRate(t *testing.T) {
 		Rate:     decimal.RequireFromString("61.573"),
 		RateDate: day("2026-07-10"),
 	}
-	got, err := ConvertForUpdate(context.Background(), p, existing, "USD", day("2026-07-12"), decimal.NewFromInt(200))
+	got, err := ConvertForUpdate(context.Background(), p, existing, "USD", day("2026-07-12"), decimal.NewFromInt(200), nil)
 	require.NoError(t, err)
 	assert.Equal(t, 0, p.calls)
 	assert.True(t, decimal.RequireFromString("12314.60").Equal(got.AmountPHP))
@@ -85,7 +85,7 @@ func TestConvertForUpdateFetchesAfterACurrencyOrDateChange(t *testing.T) {
 		Rate:     decimal.RequireFromString("61.573"),
 		RateDate: day("2026-07-10"),
 	}
-	_, err := ConvertForUpdate(context.Background(), p, existing, "USD", day("2026-07-13"), decimal.NewFromInt(100))
+	_, err := ConvertForUpdate(context.Background(), p, existing, "USD", day("2026-07-13"), decimal.NewFromInt(100), nil)
 	require.NoError(t, err)
 	assert.Equal(t, 1, p.calls)
 }

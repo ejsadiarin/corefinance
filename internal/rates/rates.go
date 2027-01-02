@@ -116,6 +116,8 @@ type Conversion struct {
 	Rate      decimal.Decimal
 	AmountPHP decimal.Decimal
 	RateDate  time.Time
+	// Own marks a conversion the owner set themselves (ADR-0007).
+	Own bool
 }
 
 // Existing is a saved record's conversion, used to keep its fixed rate on an
@@ -125,15 +127,39 @@ type Existing struct {
 	Date     time.Time
 	Rate     decimal.Decimal
 	RateDate time.Time
+	// Amount, AmountPHP and Own say what the owner set, if they did (ADR-0007).
+	Amount    decimal.Decimal
+	AmountPHP decimal.Decimal
+	Own       bool
 }
 
 // ConvertForUpdate keeps the saved rate unless the currency or date moved
 // (ADR-0003). An amount-only edit reuses it; other field edits never reach
 // this function.
-func ConvertForUpdate(ctx context.Context, provider Provider, existing Existing, currency string, date time.Time, amount decimal.Decimal) (Conversion, error) {
+//
+// own is the conversion the edit sets, nil when it sets none (ADR-0007). An
+// empty one goes back to the provider's rate. Without one, the owner's own rate
+// stays through a new date or amount, and ends with a new currency. A record
+// that ends up in PHP has none, whatever the edit sets: another device may have
+// changed its currency since.
+func ConvertForUpdate(ctx context.Context, provider Provider, existing Existing, currency string, date time.Time, amount decimal.Decimal, own *Own) (Conversion, error) {
 	c := Normalize(currency)
+	sameCurrency := c == Normalize(existing.Currency)
+	switch {
+	case c == "PHP":
+	case own.IsSet():
+		return ConvertOwn(ctx, provider, c, date, amount, own)
+	case own != nil && existing.Own:
+		return Convert(ctx, provider, c, date, amount)
+	case existing.Own && sameCurrency:
+		if amount.Equal(existing.Amount) {
+			// The pesos as the owner gave them, not worked out again.
+			return Conversion{Currency: c, Rate: existing.Rate, AmountPHP: existing.AmountPHP, RateDate: DateOnly(date), Own: true}, nil
+		}
+		return (&Own{Rate: &existing.Rate}).convert(c, date, amount)
+	}
 	if c != "PHP" &&
-		c == Normalize(existing.Currency) &&
+		sameCurrency &&
 		DateOnly(existing.Date).Equal(DateOnly(date)) &&
 		existing.Rate.IsPositive() {
 		rateDate := DateOnly(date)

@@ -32,6 +32,7 @@ type Expense struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 }
 
 type ExpenseCategory struct {
@@ -88,6 +89,7 @@ type Income struct {
 	RateDate      pgtype.Date        `db:"rate_date" json:"rate_date"`
 	OccurredAt    pgtype.Timestamptz `db:"occurred_at" json:"occurred_at"`
 	FieldEditedAt []byte             `db:"field_edited_at" json:"-"`
+	OwnRate       bool               `db:"own_rate" json:"own_rate"`
 }
 
 type IncomeCategory struct {

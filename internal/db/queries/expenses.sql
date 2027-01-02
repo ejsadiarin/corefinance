@@ -1,14 +1,14 @@
 -- name: CreateExpense :one
-INSERT INTO expenses (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE(sqlc.narg(field_edited_at)::jsonb, '{}'::jsonb))
+INSERT INTO expenses (user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at, own_rate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE(sqlc.narg(field_edited_at)::jsonb, '{}'::jsonb), @own_rate)
 RETURNING *;
 
 -- name: CreateExpenseWithID :one
 -- A create with the web's id (ADR-0004). An id already taken inserts
 -- nothing and returns no row; the caller reads it back scoped to the owner
 -- to tell a resend from another owner's id.
-INSERT INTO expenses (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE(sqlc.narg(field_edited_at)::jsonb, '{}'::jsonb))
+INSERT INTO expenses (id, user_id, category_id, amount, currency, exchange_rate, amount_php, rate_date, description, notes, expense_date, priority, status, is_debt, source_rule_id, occurred_at, field_edited_at, own_rate)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, COALESCE(sqlc.narg(field_edited_at)::jsonb, '{}'::jsonb), @own_rate)
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
@@ -58,7 +58,7 @@ LIMIT @page_limit OFFSET @page_offset;
 -- moved or is gone.
 UPDATE expenses
 SET category_id = @category_id, amount = @amount, currency = @currency,
-    exchange_rate = @exchange_rate, amount_php = @amount_php, rate_date = @rate_date,
+    exchange_rate = @exchange_rate, amount_php = @amount_php, rate_date = @rate_date, own_rate = @own_rate,
     description = @description, notes = @notes, expense_date = @expense_date,
     priority = @priority, status = @status,
     is_debt = @is_debt, source_rule_id = @source_rule_id, occurred_at = @occurred_at,

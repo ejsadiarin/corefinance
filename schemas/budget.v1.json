@@ -94,6 +94,10 @@
         },
         "amount_php": { "$ref": "#/$defs/amount" },
         "rate_date": { "$ref": "#/$defs/optionalDate" },
+        "own_rate": {
+          "description": "The owner set this conversion themselves (corefinance ADR-0007). Absent means no.",
+          "type": "boolean"
+        },
         "date": { "$ref": "#/$defs/date" },
         "occurred_at": { "$ref": "#/$defs/optionalTime" },
         "category": { "$ref": "#/$defs/category" },

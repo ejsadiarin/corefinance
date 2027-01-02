@@ -310,7 +310,7 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 		}
 		n, err := q.ImportExpense(ctx, db.ImportExpenseParams{
 			ID: e.ID, UserID: userID, CategoryID: pgUUID(cat.ID), Amount: e.Amount, Currency: p.conv.Currency,
-			ExchangeRate: p.conv.Rate, AmountPhp: p.conv.AmountPHP, RateDate: pgtype.Date{Time: p.conv.RateDate, Valid: true},
+			ExchangeRate: p.conv.Rate, AmountPhp: p.conv.AmountPHP, RateDate: pgtype.Date{Time: p.conv.RateDate, Valid: true}, OwnRate: p.conv.Own,
 			Description: e.Description, Notes: pgText(e.Notes), ExpenseDate: p.date, Priority: e.Priority,
 			Status: e.Status, IsDebt: e.IsDebt, SourceRuleID: pgOptUUID(e.RuleID), UserEditedAt: pgStamp(e.EditedAt),
 			OccurredAt: pgStamp(e.OccurredAt), CreatedAt: pgStamp(e.CreatedAt),
@@ -365,7 +365,7 @@ func (s *Service) importInto(ctx context.Context, q *db.Queries, userID uuid.UUI
 		}
 		n, err := q.ImportIncome(ctx, db.ImportIncomeParams{
 			ID: i.ID, UserID: userID, CategoryID: pgUUID(cat.ID), Amount: i.Amount, Currency: p.conv.Currency,
-			ExchangeRate: p.conv.Rate, AmountPhp: p.conv.AmountPHP, RateDate: pgtype.Date{Time: p.conv.RateDate, Valid: true},
+			ExchangeRate: p.conv.Rate, AmountPhp: p.conv.AmountPHP, RateDate: pgtype.Date{Time: p.conv.RateDate, Valid: true}, OwnRate: p.conv.Own,
 			Description: i.Description, Notes: pgText(i.Notes), Date: p.date, Priority: i.Priority,
 			Status: i.Status, SourceRuleID: pgOptUUID(i.RuleID), UserEditedAt: pgStamp(i.EditedAt),
 			OccurredAt: pgStamp(i.OccurredAt), CreatedAt: pgStamp(i.CreatedAt),
@@ -771,6 +771,7 @@ func (s *Service) recordParams(ctx context.Context, entity string, r PartRecord)
 	if err != nil {
 		return recordParams{}, rowFailure(entity, r.ID, err)
 	}
+	conv.Own = r.OwnRate && conv.Currency != "PHP"
 	return recordParams{date: d, conv: conv}, nil
 }
 
